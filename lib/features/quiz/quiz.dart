@@ -1,0 +1,97 @@
+import 'dart:async';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import '../../core/paper.dart';
+import '../../data/progress.dart';
+
+class Quiz extends StatefulWidget {
+  final Progress p;
+  const Quiz(this.p, {super.key});
+  @override
+  State<Quiz> createState() => _QuizState();
+}
+
+class _QuizState extends State<Quiz> {
+  Progress get p => widget.p;
+  late Letter target;
+  late List<Letter> choices;
+  bool? result;
+  Timer? timer;
+  @override
+  void initState() {
+    super.initState();
+    round();
+  }
+
+  void round() {
+    final pool = p.letters.where((l) => !p.locked(l)).toList()..shuffle();
+    if (result == true && pool.first == target) pool.add(pool.removeAt(0));
+    target = pool.first;
+    choices = pool.take(4).toList()..shuffle();
+    result = null;
+    p.play(target);
+  }
+
+  void choose(Letter l) {
+    if (result == true) return;
+    setState(() => result = l == target);
+    if (l == target) {
+      p.win();
+      p.play();
+      timer = Timer(const Duration(milliseconds: 1050), () => setState(round));
+    } else {
+      p.play(target);
+    }
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final side = min(122.0, MediaQuery.sizeOf(context).width * .31);
+    return SingleChildScrollView(
+        padding: const EdgeInsets.all(14),
+        child: Column(children: [
+          Text('${p.t("ဘယ်အက္ခရာလဲ", "Which letter?")}   ⭐ ${p.quizScore}',
+              style: title()),
+          const SizedBox(height: 10),
+          Container(
+              decoration: card(),
+              padding: const EdgeInsets.all(12),
+              child: TextButton.icon(
+                  onPressed: () => p.play(target),
+                  icon: const Icon(Icons.volume_up_rounded),
+                  label: Text('${target.emoji}  ${target.word}',
+                      style: title(30)))),
+          Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                  result == null
+                      ? p.t('ရွေးကြည့်ပါ', 'Tap a bubble')
+                      : result!
+                          ? p.t('တော်လိုက်တာ!', 'Great job!')
+                          : p.t('ထပ်ကြိုးစားကြည့်ပါ', 'Try once more'),
+                  style: title(19, result == false ? coral : teal))),
+          for (int r = 0; r < 2; r++)
+            Padding(
+                padding: const EdgeInsets.only(bottom: 26),
+                child:
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  for (int i = r * 2; i < r * 2 + 2; i++)
+                    Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Bubble(
+                            [teal, amber, coral, orange][i],
+                            side,
+                            Text(choices[i].glyph,
+                                style:
+                                    title(44, i.isEven ? Colors.white : ink)),
+                            () => choose(choices[i])))
+                ]))
+        ]));
+  }
+}

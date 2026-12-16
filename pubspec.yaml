@@ -1,0 +1,26 @@
+name: ka_gyi
+description: Offline Myanmar handwriting and early literacy for children.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.6.0
+dependencies:
+  flutter:
+    sdk: flutter
+  audioplayers: ^6.1.0
+  path_drawing: ^1.0.1
+  shared_preferences: ^2.3.5
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/data/
+    - assets/images/
+    - assets/audio/
+  fonts:
+    - family: Padauk
+      fonts:
+        - asset: assets/fonts/Padauk.ttf

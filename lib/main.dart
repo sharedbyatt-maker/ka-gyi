@@ -1,0 +1,132 @@
+import 'package:flutter/material.dart';
+import 'core/paper.dart';
+import 'data/progress.dart';
+import 'features/map/world_map.dart';
+import 'features/parent/dashboard.dart';
+import 'features/quiz/quiz.dart';
+import 'features/stickers/album.dart';
+import 'features/tracing/lesson.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(KaGyiApp(await Progress.load()));
+}
+
+class KaGyiApp extends StatelessWidget {
+  final Progress progress;
+  const KaGyiApp(this.progress, {super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'Ka Gyi',
+      theme: ThemeData(
+          useMaterial3: true,
+          fontFamily: 'Padauk',
+          scaffoldBackgroundColor: cream,
+          colorScheme: ColorScheme.fromSeed(
+              seedColor: teal,
+              surface: paper,
+              primary: const Color(0xFF1C756A),
+              onSurface: ink)),
+      home: _Shell(progress));
+}
+
+class _Shell extends StatefulWidget {
+  final Progress p;
+  const _Shell(this.p);
+  @override
+  State<_Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<_Shell> {
+  Progress get p => widget.p;
+  int tab = 0;
+  late Letter lesson = p.next;
+  Future<void> open(Letter l) async {
+    if (p.locked(l)) {
+      await parents(context, p);
+      if (!mounted || p.locked(l)) return;
+    }
+    setState(() {
+      lesson = l;
+      tab = 1;
+    });
+  }
+
+  void select(int i) => setState(() {
+        if (i == 1 && p.locked(lesson)) lesson = p.next;
+        tab = i;
+      });
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: p,
+      builder: (_, __) {
+        final names = [
+          p.t('ပင်မ', 'Home'),
+          p.t('လေ့ကျင့်ရန်', 'Practice'),
+          p.t('ကစားမယ်', 'Play'),
+          p.t('ဆုလာဘ်', 'Stickers')
+        ];
+        return Scaffold(
+            appBar: AppBar(
+                backgroundColor: cream,
+                scrolledUnderElevation: 0,
+                leadingWidth: 64,
+                leading: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+                    child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Image.asset('assets/images/app_icon.jpg',
+                            fit: BoxFit.cover))),
+                titleSpacing: 4,
+                title: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Ka Gyi', style: title(21)),
+                      Text('ကကြီး • မြန်မာစာ', style: title(13, soft))
+                    ]),
+                actions: [
+                  IconButton(
+                      tooltip: names.last,
+                      onPressed: () => select(3),
+                      icon: const Icon(Icons.auto_awesome_rounded,
+                          color: orange)),
+                  IconButton(
+                      tooltip: p.t('မိဘများအတွက်', 'Parents'),
+                      onPressed: () => parents(context, p),
+                      icon: const Icon(Icons.settings_rounded, color: soft))
+                ]),
+            body: SafeArea(
+                child: Center(
+                    child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 680),
+                        child: switch (tab) {
+                          0 => WorldMap(p, open),
+                          1 => p.locked(lesson)
+                              ? WorldMap(p, open)
+                              : Lesson(p, lesson, open,
+                                  key: ValueKey(lesson.id)),
+                          2 => Quiz(p, key: ValueKey(p.unlockedAll)),
+                          _ => Album(p, open)
+                        }))),
+            bottomNavigationBar: NavigationBar(
+                height: 70,
+                selectedIndex: tab,
+                onDestinationSelected: select,
+                backgroundColor: paper,
+                indicatorColor: amber,
+                destinations: [
+                  for (int i = 0; i < 4; i++)
+                    NavigationDestination(
+                        icon: Icon(
+                            [
+                              Icons.home_rounded,
+                              Icons.edit_rounded,
+                              Icons.sports_esports_rounded,
+                              Icons.stars_rounded
+                            ][i],
+                            color: i == tab ? ink : soft),
+                        label: names[i])
+                ]));
+      });
+}
