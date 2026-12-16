@@ -2,7 +2,18 @@ import 'dart:math';
 import 'dart:ui';
 import 'package:path_drawing/path_drawing.dart';
 
+import 'skill.dart';
+
 class TracingEngine {
+  final Skill skill;
+  final int best;
+  Correction? correction;
+  double get tolerance =>
+      skill.radius - best.clamp(0, 3) + min(misses, 3) * 1.5;
+  late final guides = [
+    for (final path in paths)
+      dashPath(path, dashArray: CircularIntervalList<double>([8, 10]))
+  ];
   static const step = 2.2;
   final List<Path> paths;
   late final List<List<Offset>> strokes;
@@ -11,7 +22,8 @@ class TracingEngine {
   bool _off = false;
   final _history = <(int, int, int)>[];
 
-  TracingEngine(List<String> svg) : paths = svg.map(parseSvgPathData).toList() {
+  TracingEngine(List<String> svg, {this.skill = Skill.beginner, this.best = 0})
+      : paths = svg.map(parseSvgPathData).toList() {
     strokes = [
       for (final path in paths)
         for (final metric in path.computeMetrics())
@@ -23,6 +35,7 @@ class TracingEngine {
     ];
   }
 
+  bool get tracing => _last != null;
   bool get done => stroke == strokes.length;
   int get stars => misses == 0
       ? 3
@@ -35,12 +48,16 @@ class TracingEngine {
     if (done) return false;
     end();
     _history.add((stroke, previous, misses));
-    if ((point - cursor).distance > 20) return _reject();
+    if ((point - cursor).distance > tolerance + 2) {
+      return _reject(Correction.start);
+    }
+    correction = null;
     _last = point;
     return true;
   }
 
-  bool _reject() {
+  bool _reject(Correction reason) {
+    correction = reason;
     if (!_off) misses++;
     _off = true;
     return false;
@@ -63,12 +80,13 @@ class TracingEngine {
         distance = gap;
       }
     }
-    if (nearest < previous - 3 ||
-        distance > 18 ||
-        travel > 42 ||
-        (point - cursor).distance > forward * step + 18) {
-      return _reject();
+    if (nearest < previous - 3) return _reject(Correction.reverse);
+    if (travel > 42) return _reject(Correction.slowDown);
+    if (distance > tolerance ||
+        (point - cursor).distance > forward * step + tolerance) {
+      return _reject(Correction.returnToDot);
     }
+    correction = null;
     _last = point;
     _off = false;
     previous = max(previous, nearest);
@@ -86,6 +104,7 @@ class TracingEngine {
   }
 
   void undo() {
+    correction = null;
     end();
     if (_history.isEmpty) return;
     final snapshot = _history.removeLast();
@@ -95,6 +114,7 @@ class TracingEngine {
   }
 
   void clear() {
+    correction = null;
     end();
     _history.clear();
     stroke = previous = misses = 0;

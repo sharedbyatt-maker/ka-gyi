@@ -22,6 +22,7 @@ class KaGyiApp extends StatelessWidget {
       theme: ThemeData(
           useMaterial3: true,
           fontFamily: 'Padauk',
+          fontFamilyFallback: const ['Noto Color Emoji', 'Apple Color Emoji'],
           scaffoldBackgroundColor: cream,
           colorScheme: ColorScheme.fromSeed(
               seedColor: teal,
@@ -99,7 +100,8 @@ class _ShellState extends State<_Shell> {
             body: SafeArea(
                 child: Center(
                     child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 680),
+                        constraints:
+                            BoxConstraints(maxWidth: tab == 1 ? 1120 : 680),
                         child: switch (tab) {
                           0 => WorldMap(p, open),
                           1 => p.locked(lesson)

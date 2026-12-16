@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'garden.dart';
 import 'package:flutter/material.dart';
 import '../../core/paper.dart';
 import '../../data/progress.dart';
@@ -8,10 +9,11 @@ class WorldMap extends StatelessWidget {
   final ValueChanged<Letter> open;
   const WorldMap(this.p, this.open, {super.key});
   @override
-  Widget build(BuildContext context) => ListView(
-          key: const PageStorageKey('map'),
-          padding: const EdgeInsets.all(14),
-          children: [
+  Widget build(BuildContext context) => Sky(
+          child: ListView(
+              key: const PageStorageKey('map'),
+              padding: const EdgeInsets.all(14),
+              children: [
             Container(
                 decoration: card(),
                 padding: const EdgeInsets.all(12),
@@ -63,7 +65,7 @@ class WorldMap extends StatelessWidget {
                       ])),
               _trail(p.letters.where((l) => l.world == world).toList())
             ]
-          ]);
+          ]));
   Widget _trail(List<Letter> letters) => CustomPaint(
       painter: _Trail(letters.length),
       child: Column(children: [
@@ -77,7 +79,10 @@ class WorldMap extends StatelessWidget {
                       child: Opacity(
                           opacity: .56,
                           child: Text(l.emoji,
-                              style: const TextStyle(fontSize: 32)))),
+                              style: const TextStyle(
+                                  fontFamily: 'Noto Color Emoji',
+                                  fontFamilyFallback: ['Apple Color Emoji'],
+                                  fontSize: 32)))),
                 Align(
                     alignment: Alignment(_x(i), 0),
                     child: Column(
@@ -122,6 +127,7 @@ class _Trail extends CustomPainter {
   _Trail(this.count);
   @override
   void paint(Canvas canvas, Size size) {
+    garden(canvas, size, count);
     double x(int i) => size.width / 2 + _x(i) * (size.width - 76) / 2;
     final path = Path()..moveTo(x(0), 56);
     for (int i = 1; i < count; i++) {
@@ -132,8 +138,8 @@ class _Trail extends CustomPainter {
         path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 17
-          ..color = border);
+          ..strokeWidth = 21
+          ..color = const Color(0xFFECCEA4));
     for (final m in path.computeMetrics()) {
       for (double i = 0; i < m.length; i += 16) {
         canvas.drawCircle(

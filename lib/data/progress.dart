@@ -37,6 +37,12 @@ class Progress extends ChangeNotifier {
             .toSet());
   }
 
+  int get level => (prefs.getInt('level') ?? 0).clamp(0, 3);
+  void setLevel(int value) {
+    prefs.setInt('level', value);
+    notifyListeners();
+  }
+
   bool get unlockedAll => prefs.getBool('unlockedAll') ?? false;
   bool get soundEnabled => prefs.getBool('soundEnabled') ?? true;
   int get quizScore => prefs.getInt('quizScore') ?? 0;
@@ -77,7 +83,9 @@ class Progress extends ChangeNotifier {
   AudioPlayer? _player;
   Future<void> play([Letter? l]) async {
     if (!soundEnabled) return;
-    final file = 'audio/${l?.id ?? "win"}.mp3';
+    final file = l == null && !clips.contains('assets/audio/win.mp3')
+        ? 'audio/chime.wav'
+        : 'audio/${l?.id ?? "win"}.mp3';
     try {
       if (clips.contains('assets/$file')) {
         await (_player ??= AudioPlayer()).play(AssetSource(file));
