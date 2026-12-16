@@ -24,3 +24,19 @@ flutter run
 ## Before public distribution
 
 Have a Myanmar literacy teacher review the newly drawn stroke sequences, examples and prompts. Test audio, touch tolerance and typography with children on actual devices. Configure production signing and complete the applicable store privacy and kids-category reviews.
+
+## v1.1 practice controls
+
+Select the level below Guided. The last selection stays on the device. Beginner uses a wide road, Intermediate uses dots, and Advanced shows the starting point and hides the guide as the child moves. The first three levels adjust the allowed distance using the best stars for that letter and recent misses. Pausing for five seconds brings up a short hand demonstration. The Demo button plays the full sequence without changing the child's work.
+
+Master uses the same drawing as Freehand and Compare. Write one continuous gesture per stroke and press the check mark. The on-device check matches equal-distance samples in stroke order after aligning the drawing and adjusting its size. It scores the weakest stroke using average distance, largest deviation and length difference. Scores of 65, 78 and 90 earn one, two and three stars respectively. These thresholds need classroom calibration. A score indicates similarity to the bundled template, not a reading assessment.
+
+Wide practice layouts put the controls beside the page. Finger strokes are smoothed for display. A stylus can vary the stroke width with pressure. Test Apple Pencil and S Pen on physical devices before promising hardware compatibility. The included completion chime plays when no custom win recording is present.
+
+## Phone previews
+
+Flutter widget renders at 390 × 820 with Padauk and Noto Color Emoji.
+
+| Home | Guided demo |
+| --- | --- |
+| ![Garden map](docs/home.png) | ![Letter demo](docs/guided.png) |
