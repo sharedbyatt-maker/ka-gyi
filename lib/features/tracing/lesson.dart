@@ -54,6 +54,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    if (widget.active && p.hasVoice(l)) p.play(l);
     scheduleHint();
   }
 
@@ -76,6 +77,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
       if (!mounted) return;
       if (ModalRoute.of(context)?.isCurrent == true) {
         setState(() => hint = true);
+        if (pointer == null) p.hint(retry: engine.correction != null);
       } else {
         scheduleHint();
       }

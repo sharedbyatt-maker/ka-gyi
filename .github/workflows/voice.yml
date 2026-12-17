@@ -1,0 +1,32 @@
+name: Myanmar voice pilot
+on:
+  workflow_dispatch:
+    inputs:
+      voice:
+        description: Paid Azure Speech pilot (13 clips per voice)
+        type: choice
+        options: [Nilar, Thiha, both]
+        required: true
+permissions:
+  contents: read
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+      - name: Generate review samples only
+        env:
+          SPEECH_KEY: ${{ secrets.SPEECH_KEY }}
+          SPEECH_REGION: ${{ secrets.SPEECH_REGION }}
+          VOICE: ${{ inputs.voice }}
+        run: python3 tools/myanmar_voice.py --voice "$VOICE" --synthesize
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KaGyi-Voice-Pilot
+          path: build/voice-review/pilot/
+          if-no-files-found: error
