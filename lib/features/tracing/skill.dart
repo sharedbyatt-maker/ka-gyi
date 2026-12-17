@@ -43,8 +43,9 @@ ShapeResult checkShape(List<List<Offset>> model, List<List<Offset>> input) {
   int worst = 100, index = 0;
   for (int i = 0; i < model.length; i++) {
     final reference = _curve(model[i]);
+    final filtered = _smooth(input[i]);
     final actual =
-        _curve(input[i].map((v) => (v - b.center) * scale + a.center).toList());
+        _curve(filtered.map((v) => (v - b.center) * scale + a.center).toList());
     if (actual == null || reference == null) return ShapeResult(0, i);
     double total = 0, peak = 0;
     for (int k = 0; k <= 48; k++) {
@@ -71,3 +72,15 @@ PathMetric? _curve(List<Offset> points) {
   final curves = (Path()..addPolygon(points, false)).computeMetrics().iterator;
   return curves.moveNext() ? curves.current : null;
 }
+
+// Suppress dense touch jitter without rounding sparse corners or endpoints.
+List<Offset> _smooth(List<Offset> points) => [
+  points.first,
+  for (var i = 1; i < points.length - 1; i++)
+    if ((points[i] - points[i - 1]).distance < 5 &&
+        (points[i] - points[i + 1]).distance < 5)
+      (points[i - 1] + points[i] * 2 + points[i + 1]) / 4
+    else
+      points[i],
+  points.last,
+];

@@ -49,6 +49,18 @@ class WorldMap extends StatelessWidget {
                             borderRadius: BorderRadius.circular(10))
                       ]))
                 ])),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
+                    backgroundColor: ink,
+                    foregroundColor: paper),
+                icon: const Icon(Icons.edit_rounded, color: amber),
+                onPressed: () => open(p.next),
+                label: Text(
+                    '${p.stars(p.next) > 0 ? p.t("ပြန်လေ့ကျင့်မယ်", "Review") : p.t("ဆက်ရေးမယ်", "Continue")}  ·  ${p.next.name}',
+                    style: title(19, paper))),
+            const SizedBox(height: 6),
             for (final world in [1, 2]) ...[
               Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),

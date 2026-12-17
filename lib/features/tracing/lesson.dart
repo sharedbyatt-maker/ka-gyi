@@ -13,7 +13,10 @@ class Lesson extends StatefulWidget {
   final Progress p;
   final Letter letter;
   final ValueChanged<Letter> open;
-  const Lesson(this.p, this.letter, this.open, {super.key});
+  final bool active;
+  final VoidCallback? onHome;
+  const Lesson(this.p, this.letter, this.open,
+      {super.key, this.active = true, this.onHome});
   @override
   State<Lesson> createState() => _LessonState();
 }
@@ -25,6 +28,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
   TracingEngine makeEngine() =>
       TracingEngine(l.paths, skill: level, best: p.stars(l));
   late TracingEngine engine = makeEngine();
+  final inkCache = InkCache();
   final lines = <List<Offset>>[];
   final widths = <double>[];
   int mode = 0;
@@ -53,10 +57,19 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
     scheduleHint();
   }
 
+  @override
+  void didUpdateWidget(Lesson oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) {
+      stop();
+      if (widget.active) scheduleHint();
+    }
+  }
+
   void scheduleHint() {
     timer?.cancel();
     hint = false;
-    if (mode != 0 || master || demo.isAnimating || engine.done) return;
+    if (!widget.active || mode != 0 || master || demo.isAnimating || engine.done) return;
     timer = Timer(const Duration(seconds: 5), () {
       if (!mounted) return;
       if (ModalRoute.of(context)?.isCurrent == true) {
@@ -140,7 +153,11 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
   void finish(int score) {
     timer?.cancel();
     hint = false;
+    final firstWorldWin = l.world == 1 && !p.worldOneDone;
     p.complete(l, score);
+    final milestone = firstWorldWin && p.worldOneDone;
+    final next = l.id < p.letters.length ? p.letters[l.id] : null;
+    final atGate = next != null && p.locked(next);
     p.play();
     showDialog<void>(
         context: context,
@@ -152,7 +169,10 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
                   tiger(152, celebrate: true),
                   Text(p.t('တော်လိုက်တာ!', 'Great job!'), style: title(25)),
                   stars(score),
-                  if (master)
+                if (milestone)
+                  Text(p.t('ကမ္ဘာ ၁ ပြီးပြီ!', 'World 1 complete!'),
+                      style: title(20, ink)),
+                  if (master && result != null)
                     Text(
                         '${result!.score}%  ${p.t("ပုံစံတူညီမှု", "Shape match")}',
                         style: title(17, teal)),
@@ -162,16 +182,38 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
                       padding: const EdgeInsets.all(12),
                       child: Text('${l.emoji}  ${l.word}', style: title(24))),
                   const SizedBox(height: 12),
-                  FilledButton(
+                  FilledButton.icon(
+                    icon: Icon(atGate ? Icons.lock_rounded : Icons.arrow_forward_rounded),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      if (next != null) {
+                        widget.open(next);
+                      } else {
+                        widget.onHome?.call();
+                      }
+                    },
+                    label: Text(next == null
+                        ? p.t('ပြီးပါပြီ', 'Done')
+                        : atGate
+                            ? p.t('မိဘနဲ့ ဖွင့်မယ်', 'Open with parent')
+                            : p.t('နောက်တစ်ခု', 'Next'))),
+                  Wrap(alignment: WrapAlignment.center, children: [
+                    TextButton.icon(
                       onPressed: () {
                         Navigator.pop(ctx);
-                        if (l.id < p.letters.length) {
-                          widget.open(p.letters[l.id]);
-                        }
+                        reset(true);
                       },
-                      child: Text(l.id == 33
-                          ? p.t('ပြီးပါပြီ', 'Done')
-                          : p.t('နောက်တစ်ခု', 'Next')))
+                      icon: const Icon(Icons.replay_rounded),
+                      label: Text(p.t('ထပ်ရေးမယ်', 'Again'))),
+                    if (widget.onHome != null)
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          widget.onHome!();
+                        },
+                        icon: const Icon(Icons.home_rounded),
+                        label: Text(p.t('ပင်မ', 'Home'))),
+                  ])
                 ]))));
   }
 
@@ -222,11 +264,11 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
             Widget paint() => CustomPaint(
                 painter: Notebook(engine, board, lines, pulse.value,
                     demo.isAnimating ? demo.value : null,
-                    hint: hint, retry: result?.retryStroke, widths: widths),
+                    hint: hint, retry: result?.retryStroke, widths: widths, cache: inkCache),
                 size: Size.infinite);
             if (mode == 2) return paint();
             final view = RepaintBoundary(
-                child: drawing && !demo.isAnimating
+                child: (drawing || engine.done) && !demo.isAnimating
                     ? paint()
                     : AnimatedBuilder(
                         animation: Listenable.merge([pulse, demo]),
@@ -333,7 +375,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
                 child: Container(
                     decoration: card(),
                     child: TextButton(
-                        onPressed: () => p.play(l),
+                        onPressed: p.hasVoice(l) && p.soundEnabled ? () => p.play(l) : null,
                         child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Column(
@@ -348,7 +390,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
                                             style: title(17)),
                                         const SizedBox(width: 8),
                                         Icon(
-                                            p.soundEnabled
+                                            p.soundEnabled && p.hasVoice(l)
                                                 ? Icons.volume_up_rounded
                                                 : Icons.volume_off_rounded,
                                             color: teal,

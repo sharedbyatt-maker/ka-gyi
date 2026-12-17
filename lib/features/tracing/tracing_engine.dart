@@ -66,6 +66,7 @@ class TracingEngine {
   bool move(Offset point) {
     if (done || _last == null) return false;
     final travel = (point - _last!).distance;
+    if (travel < .35) return false;
     final forward = min(12, ((3 + travel * 1.7) / step).ceil());
     final points = strokes[stroke];
     int nearest = previous;
@@ -85,6 +86,18 @@ class TracingEngine {
     if (distance > tolerance ||
         (point - cursor).distance > forward * step + tolerance) {
       return _reject(Correction.returnToDot);
+    }
+    // Reject a chord across a tight bend even when both ends are on the road.
+    if (nearest > previous + 2) {
+      final delta = point - _last!;
+      for (int i = previous + 1; i < nearest; i++) {
+        final offset = points[i] - _last!;
+        final t = ((offset.dx * delta.dx + offset.dy * delta.dy) /
+                delta.distanceSquared).clamp(0.0, 1.0);
+        if ((offset - delta * t).distance > tolerance) {
+          return _reject(Correction.returnToDot);
+        }
+      }
     }
     correction = null;
     _last = point;

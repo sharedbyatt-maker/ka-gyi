@@ -26,16 +26,37 @@ class Progress extends ChangeNotifier {
   final Set<String> clips;
   late final Map<String, int> completed = _loadCompleted();
 
+  T _read<T>(String key, T fallback) {
+    final value = prefs.get(key);
+    return value is T ? value : fallback;
+  }
+
   Map<String, int> _loadCompleted() {
+    final raw = prefs.get('completed');
+    if (raw is! String) return {};
     try {
-      return Map<String, int>.from(
-        jsonDecode(prefs.getString('completed') ?? '{}'),
-      );
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final valid = <String, int>{};
+        for (final letter in letters) {
+          final key = letter.id.toString();
+          final value = decoded[key];
+          if (value is int && value >= 1 && value <= 3) valid[key] = value;
+        }
+        if (valid.length == decoded.length) return valid;
+        _backup(raw);
+        return valid;
+      }
     } on FormatException {
-      return {};
-    } on TypeError {
-      // Valid JSON or a stored preference with the wrong type.
-      return {};
+      // Retain malformed JSON locally before the next successful write.
+    }
+    _backup(raw);
+    return {};
+  }
+
+  void _backup(String raw) {
+    if (!prefs.containsKey('completedRecovery')) {
+      prefs.setString('completedRecovery', raw);
     }
   }
 
@@ -52,23 +73,28 @@ class Progress extends ChangeNotifier {
             .toSet());
   }
 
-  int get level => (prefs.getInt('level') ?? 0).clamp(0, 3);
+  int get level => (_read('level', 0)).clamp(0, 3);
   void setLevel(int value) {
     prefs.setInt('level', value);
     notifyListeners();
   }
 
-  bool get unlockedAll => prefs.getBool('unlockedAll') ?? false;
-  bool get soundEnabled => prefs.getBool('soundEnabled') ?? true;
-  int get quizScore => prefs.getInt('quizScore') ?? 0;
-  String get locale => prefs.getString('locale') ?? 'my';
+  bool get unlockedAll => _read('unlockedAll', false);
+  bool get soundEnabled => _read('soundEnabled', true);
+  int get quizScore => max(0, _read('quizScore', 0));
+  String get locale => prefs.get('locale') == 'en' ? 'en' : 'my';
   String t(String my, String en) => locale == 'my' ? my : en;
   bool locked(Letter l) => l.world == 2 && !unlockedAll;
   int stars(Letter l) => completed['${l.id}'] ?? 0;
+  bool get worldOneDone =>
+      letters.where((l) => l.world == 1).every((l) => stars(l) > 0);
+
+  bool hasVoice(Letter letter) => clips.contains('assets/audio/${letter.id}.mp3');
+
   Letter get next => letters.firstWhere((l) => !locked(l) && stars(l) == 0,
       orElse: () => letters.first);
   void complete(Letter l, int score) {
-    if (locked(l)) return;
+    if (locked(l) || score < 1 || score > 3) return;
     completed['${l.id}'] = max(score, stars(l));
     prefs.setString('completed', jsonEncode(completed));
     notifyListeners();
