@@ -46,7 +46,7 @@ class Report extends StatelessWidget {
       title:Text(t('သင်ယူမှုမှတ်တမ်း','Learning report'),style:title(18)),
       subtitle:Text('${t("ကျွမ်းကျင်","Confident")}  $strong/33'),
       childrenPadding:const EdgeInsets.all(10),
-      crossAxisAlignment:CrossAxisAlignment.start,
+      expandedCrossAxisAlignment:CrossAxisAlignment.start,
       children:[
         Text('${t("နောက်ထပ်ရေးရန်","Next up")}  ·  ${p.recommended.name}',style:title(18)),
         if(focus.isNotEmpty) Text('${t("ထပ်လေ့ကျင့်ရန်","Practise more")}  $focus'),
