@@ -42,6 +42,7 @@ class _Shell extends StatefulWidget {
 class _ShellState extends State<_Shell> {
   Progress get p => widget.p;
   int tab = 0;
+  bool practiced = false;
   late Letter lesson = p.next;
   Future<void> open(Letter l) async {
     if (p.locked(l)) {
@@ -49,6 +50,7 @@ class _ShellState extends State<_Shell> {
       if (!mounted || p.locked(l)) return;
     }
     setState(() {
+      practiced = true;
       lesson = l;
       tab = 1;
     });
@@ -56,6 +58,7 @@ class _ShellState extends State<_Shell> {
 
   void select(int i) => setState(() {
         if (i == 1 && p.locked(lesson)) lesson = p.next;
+        if (i == 1) practiced = true;
         tab = i;
       });
   @override
@@ -102,15 +105,25 @@ class _ShellState extends State<_Shell> {
                     child: ConstrainedBox(
                         constraints:
                             BoxConstraints(maxWidth: tab == 1 ? 1120 : 680),
-                        child: switch (tab) {
-                          0 => WorldMap(p, open),
-                          1 => p.locked(lesson)
-                              ? WorldMap(p, open)
-                              : Lesson(p, lesson, open,
-                                  key: ValueKey(lesson.id)),
-                          2 => Quiz(p, key: ValueKey(p.unlockedAll)),
-                          _ => Album(p, open)
-                        }))),
+                        child: Stack(children: [
+                          if (practiced && !p.locked(lesson))
+                            Offstage(
+                              offstage: tab != 1,
+                              child: TickerMode(
+                                enabled: tab == 1,
+                                child: Lesson(p, lesson, open,
+                                    active: tab == 1,
+                                    onHome: () => select(0),
+                                    key: ValueKey(lesson.id)),
+                              ),
+                            ),
+                          if (tab != 1 || p.locked(lesson))
+                            switch (tab) {
+                              2 => Quiz(p, key: ValueKey(p.unlockedAll)),
+                              3 => Album(p, open),
+                              _ => WorldMap(p, open),
+                            }
+                        ])))),
             bottomNavigationBar: NavigationBar(
                 height: 70,
                 selectedIndex: tab,

@@ -29,7 +29,7 @@ class _QuizState extends State<Quiz> {
     target = pool.first;
     choices = pool.take(4).toList()..shuffle();
     result = null;
-    p.play(target);
+    if (p.hasVoice(target)) p.play(target);
   }
 
   void choose(Letter l) {
@@ -66,8 +66,8 @@ class _QuizState extends State<Quiz> {
               decoration: card(),
               padding: const EdgeInsets.all(12),
               child: TextButton.icon(
-                  onPressed: () => p.play(target),
-                  icon: const Icon(Icons.volume_up_rounded),
+                  onPressed: p.hasVoice(target) && p.soundEnabled ? () => p.play(target) : null,
+                  icon: Icon(p.hasVoice(target) && p.soundEnabled ? Icons.volume_up_rounded : Icons.image_rounded),
                   label: Text('${target.emoji}  ${target.word}',
                       style: title(30)))),
           Padding(
@@ -92,7 +92,7 @@ class _QuizState extends State<Quiz> {
                             side,
                             Text(choices[i].glyph,
                                 style:
-                                    title(44, i.isEven ? Colors.white : ink)),
+                                    title(44, ink)),
                             () => choose(choices[i])))
                 ]))
         ]));

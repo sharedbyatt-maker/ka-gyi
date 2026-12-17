@@ -7,6 +7,11 @@ import 'tracing_engine.dart';
 
 enum Board { guided, blank, reference }
 
+// Weak keys let cleared strokes be collected along with their geometry.
+class InkCache {
+  final shapes = Expando<(int, double, Path, List<Offset>)>();
+}
+
 class Notebook extends CustomPainter {
   final TracingEngine engine;
   final Board board;
@@ -16,8 +21,9 @@ class Notebook extends CustomPainter {
   final bool hint;
   final int? retry;
   final List<double> widths;
+  final InkCache? cache;
   Notebook(this.engine, this.board, this.lines, this.pulse, this.demo,
-      {this.hint = false, this.retry, this.widths = const []});
+      {this.cache, this.hint = false, this.retry, this.widths = const []});
 
   Paint pen(Color color, double width) => Paint()
     ..color = color
@@ -30,6 +36,12 @@ class Notebook extends CustomPainter {
     if (points.isEmpty) return;
     if (points.length == 1) {
       c.drawCircle(points.first, width / 2, Paint()..color = color);
+      return;
+    }
+    final entry = cache?.shapes[points];
+    if (entry != null && entry.$1 == points.length && entry.$2 == width) {
+      c.drawPath(entry.$3, pen(color, width));
+      c.drawPoints(ui.PointMode.points, entry.$4, pen(paper.withAlpha(88), 1.6));
       return;
     }
     final path = Path()..moveTo(points.first.dx, points.first.dy);
@@ -50,6 +62,7 @@ class Notebook extends CustomPainter {
             Offset.fromDirection(seed * .71, width * (seed % 13) / 27));
       }
     }
+    cache?.shapes[points] = (points.length, width, path, flecks);
     c.drawPoints(ui.PointMode.points, flecks, pen(paper.withAlpha(88), 1.6));
   }
 
@@ -139,7 +152,9 @@ class Notebook extends CustomPainter {
                 ? engine.previous + 1
                 : 0;
       }
-      crayon(c, points.sublist(0, n), 15, coral);
+      if (n > 0) {
+        crayon(c, n == points.length ? points : points.sublist(0, n), 15, coral);
+      }
       if (n > 0) tip = points[n - 1];
     }
     if (ref) return;
@@ -161,6 +176,14 @@ class Notebook extends CustomPainter {
       }
     }
     final correcting = engine.correction != null;
+    if (!hint && !correcting && engine.previous == 0 &&
+        engine.skill != Skill.advanced) {
+      for (final i in [12, 18, 24]) {
+        if (i < path.length) {
+          c.drawCircle(path[i], 5 - i / 8, Paint()..color = ink.withAlpha(160));
+        }
+      }
+    }
     if (hint || correcting) {
       final end = min(engine.previous + 36, path.length - 1);
       c.drawPath(
