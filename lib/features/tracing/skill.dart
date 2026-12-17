@@ -77,10 +77,14 @@ PathMetric? _curve(List<Offset> points) {
 List<Offset> _smooth(List<Offset> points) => [
   points.first,
   for (var i = 1; i < points.length - 1; i++)
-    if ((points[i] - points[i - 1]).distance < 5 &&
+    if (_reverses(points[i] - points[i - 1], points[i + 1] - points[i]) &&
+        (points[i] - points[i - 1]).distance < 5 &&
         (points[i] - points[i + 1]).distance < 5)
       (points[i - 1] + points[i] * 2 + points[i + 1]) / 4
     else
       points[i],
   points.last,
 ];
+
+bool _reverses(Offset incoming, Offset outgoing) =>
+    incoming.dx * outgoing.dx + incoming.dy * outgoing.dy < 0;
