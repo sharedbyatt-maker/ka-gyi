@@ -8,11 +8,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 class Letter {
   final int id, world;
   final String glyph, word, emoji;
+  final String name;
   final List<String> paths;
   Letter(Map<String, dynamic> data)
       : id = data['id'],
         world = data['world'],
         glyph = data['letter'],
+        name = data['name'],
         word = data['word'],
         emoji = data['emoji'],
         paths = List<String>.from(data['paths']);
@@ -22,8 +24,21 @@ class Progress extends ChangeNotifier {
   final SharedPreferences prefs;
   final List<Letter> letters;
   final Set<String> clips;
-  late final Map<String, int> completed =
-      Map<String, int>.from(jsonDecode(prefs.getString('completed') ?? '{}'));
+  late final Map<String, int> completed = _loadCompleted();
+
+  Map<String, int> _loadCompleted() {
+    try {
+      return Map<String, int>.from(
+        jsonDecode(prefs.getString('completed') ?? '{}'),
+      );
+    } on FormatException {
+      return {};
+    } on TypeError {
+      // Valid JSON or a stored preference with the wrong type.
+      return {};
+    }
+  }
+
   Progress(this.prefs, this.letters, this.clips);
   static Future<Progress> load() async {
     final data =

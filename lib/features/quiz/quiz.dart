@@ -38,7 +38,10 @@ class _QuizState extends State<Quiz> {
     if (l == target) {
       p.win();
       p.play();
-      timer = Timer(const Duration(milliseconds: 1050), () => setState(round));
+      timer = Timer(const Duration(milliseconds: 1050), () {
+        if (!mounted) return;
+        setState(round);
+      });
     } else {
       p.play(target);
     }

@@ -26,6 +26,30 @@ void main() {
     expect(e.previous, 0);
     expect(e.done, isFalse);
   });
+  test(
+    'one undo skips repeated rejected starts and reverts the last valid gesture',
+    () {
+      e.start(Offset.zero);
+      e.move(const Offset(11, 0));
+      e.end();
+      final first = e.previous;
+      expect(first, greaterThan(0));
+      e.start(e.cursor);
+      e.move(const Offset(33, 0));
+      e.end();
+      expect(e.previous, greaterThan(first));
+      for (var i = 0; i < 4; i++) {
+        expect(e.start(const Offset(200, 200)), isFalse);
+        e.end();
+      }
+      expect(e.misses, 4);
+      e.undo();
+      expect(e.previous, first);
+      expect(e.misses, 0);
+      e.undo();
+      expect(e.previous, 0);
+    },
+  );
   test('backwards movement rejected without losing progress', () {
     e.start(Offset.zero);
     e.move(const Offset(22, 0));

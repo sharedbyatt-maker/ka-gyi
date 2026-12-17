@@ -114,7 +114,15 @@ class WorldMap extends StatelessWidget {
                                     ]),
                                 () => open(l)),
                           const SizedBox(height: 7),
-                          stars(p.stars(l))
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: paper.withAlpha(225),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: stars(p.stars(l)),
+                          )
                         ]))
               ]))
       ]));

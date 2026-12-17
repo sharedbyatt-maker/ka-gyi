@@ -47,10 +47,10 @@ class TracingEngine {
   bool start(Offset point) {
     if (done) return false;
     end();
-    _history.add((stroke, previous, misses));
     if ((point - cursor).distance > tolerance + 2) {
       return _reject(Correction.start);
     }
+    _history.add((stroke, previous, misses));
     correction = null;
     _last = point;
     return true;

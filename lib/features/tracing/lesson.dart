@@ -335,16 +335,26 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
                     child: TextButton(
                         onPressed: () => p.play(l),
                         child: FittedBox(
-                            child:
-                                Row(mainAxisSize: MainAxisSize.min, children: [
-                          Text('${l.emoji}  ${l.word}', style: title(22)),
-                          const SizedBox(width: 8),
-                          Icon(
-                              p.soundEnabled
-                                  ? Icons.volume_up_rounded
-                                  : Icons.volume_off_rounded,
-                              color: teal)
-                        ])))))),
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text('${l.glyph} · ${l.name}',
+                                      style: title(21)),
+                                  Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text('${l.emoji} ${l.word}',
+                                            style: title(17)),
+                                        const SizedBox(width: 8),
+                                        Icon(
+                                            p.soundEnabled
+                                                ? Icons.volume_up_rounded
+                                                : Icons.volume_off_rounded,
+                                            color: teal,
+                                            size: 21)
+                                      ])
+                                ])))))),
         IconButton(
             tooltip: p.t('နောက်တစ်ခု', 'Next'),
             onPressed: l.id == 33 ? null : () => widget.open(p.letters[l.id]),
