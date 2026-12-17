@@ -69,7 +69,9 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
   void scheduleHint() {
     timer?.cancel();
     hint = false;
-    if (!widget.active || mode != 0 || master || demo.isAnimating || engine.done) return;
+    if (!widget.active || mode != 0 || master || demo.isAnimating || engine.done) {
+      return;
+    }
     timer = Timer(const Duration(seconds: 5), () {
       if (!mounted) return;
       if (ModalRoute.of(context)?.isCurrent == true) {
