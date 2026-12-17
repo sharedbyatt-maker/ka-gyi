@@ -121,6 +121,28 @@ class Progress extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? quizClip(Letter letter) {
+    final file = 'audio/quiz_${letter.id}.mp3';
+    if (clips.contains('assets/$file')) return file;
+    return hasVoice(letter) ? 'audio/${letter.id}.mp3' : null;
+  }
+
+  Future<void> playQuiz(Letter letter) => _playAsset(quizClip(letter));
+
+  Future<void> hint({required bool retry}) =>
+      _playAsset(retry ? 'audio/retry.mp3' : 'audio/start.mp3');
+
+  Future<void> _playAsset(String? file) async {
+    if (!soundEnabled || file == null || !clips.contains('assets/$file')) {
+      return;
+    }
+    try {
+      await (_player ??= AudioPlayer()).play(AssetSource(file));
+    } catch (_) {
+      // Keep the visual activity available if decoding or playback fails.
+    }
+  }
+
   AudioPlayer? _player;
   Future<void> play([Letter? l]) async {
     if (!soundEnabled) return;
@@ -129,10 +151,10 @@ class Progress extends ChangeNotifier {
         : 'audio/${l?.id ?? "win"}.mp3';
     try {
       if (clips.contains('assets/$file')) {
-        await (_player ??= AudioPlayer()).play(AssetSource(file));
+        await _playAsset(file);
         return;
       }
-      await SystemSound.play(SystemSoundType.click);
+      if (l == null) await SystemSound.play(SystemSoundType.click);
     } catch (_) {
       // Devices without an audio service retain all visual feedback.
     }
