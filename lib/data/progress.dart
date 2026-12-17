@@ -1,3 +1,4 @@
+import 'learning.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'voice.dart';
@@ -96,9 +97,42 @@ class Progress extends ChangeNotifier {
 
   Letter get next => letters.firstWhere((l) => !locked(l) && stars(l) == 0,
       orElse: () => letters.first);
+  late final learning = Learning(prefs);
+
+  List<Letter> get recommendations {
+    final pool = letters.where((l) => !locked(l)).toList();
+    int rank(Letter l) => learning.priority(l.id, stars(l));
+    pool.sort((a,b) {
+      final priority = rank(b).compareTo(rank(a));
+      if (priority != 0) return priority;
+      final age = learning.stats(a.id).lastWritten.compareTo(learning.stats(b.id).lastWritten);
+      return age != 0 ? age : a.id.compareTo(b.id);
+    });
+    return pool;
+  }
+
+  Letter get recommended => recommendations.first;
+
+  Letter quizTarget({Letter? previous, Random? random}) {
+    final pool = letters.where((l) => !locked(l) && l != previous);
+    final tickets = [for (final l in pool) ...List.filled(learning.quizWeight(l.id), l)];
+    return tickets[(random ?? Random()).nextInt(tickets.length)];
+  }
+
+  void recordAnswer(Letter l, {required bool right, required bool first}) {
+    if (locked(l)) return;
+    learning.answer(l.id, right: right, first: first);
+    if (right) {
+      win();
+    } else {
+      notifyListeners();
+    }
+  }
+
   void complete(Letter l, int score) {
     if (locked(l) || score < 1 || score > 3) return;
     completed['${l.id}'] = max(score, stars(l));
+    learning.write(l.id,score);
     prefs.setString('completed', jsonEncode(completed));
     notifyListeners();
   }

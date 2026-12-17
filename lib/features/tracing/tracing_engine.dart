@@ -8,8 +8,9 @@ class TracingEngine {
   final Skill skill;
   final int best;
   Correction? correction;
+  final double assistance;
   double get tolerance =>
-      skill.radius - best.clamp(0, 3) + min(misses, 3) * 1.5;
+      skill.radius + assistance.clamp(-1.0,3.0) - best.clamp(0, 3) + min(misses, 3) * 1.5;
   late final guides = [
     for (final path in paths)
       dashPath(path, dashArray: CircularIntervalList<double>([8, 10]))
@@ -22,7 +23,7 @@ class TracingEngine {
   bool _off = false;
   final _history = <(int, int, int)>[];
 
-  TracingEngine(List<String> svg, {this.skill = Skill.beginner, this.best = 0})
+  TracingEngine(List<String> svg, {this.skill = Skill.beginner, this.assistance = 0, this.best = 0})
       : paths = svg.map(parseSvgPathData).toList() {
     strokes = [
       for (final path in paths)

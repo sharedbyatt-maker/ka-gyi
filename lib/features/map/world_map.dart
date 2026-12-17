@@ -1,3 +1,4 @@
+import 'daily.dart';
 import 'dart:math';
 import 'garden.dart';
 import 'package:flutter/material.dart';
@@ -7,60 +8,15 @@ import '../../data/progress.dart';
 class WorldMap extends StatelessWidget {
   final Progress p;
   final ValueChanged<Letter> open;
-  const WorldMap(this.p, this.open, {super.key});
+  final VoidCallback? onQuiz;
+  const WorldMap(this.p, this.open, {this.onQuiz,super.key});
   @override
   Widget build(BuildContext context) => Sky(
           child: ListView(
               key: const PageStorageKey('map'),
               padding: const EdgeInsets.all(14),
               children: [
-            Container(
-                decoration: card(),
-                padding: const EdgeInsets.all(12),
-                child: Row(children: [
-                  tiger(min(114, MediaQuery.sizeOf(context).width * .25)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                        Container(
-                            decoration: card(cream),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 3),
-                            child: Text(
-                                '${p.completed.length} / 33 ${p.t("ဗျည်း", "Consonants")}',
-                                style: title(15))),
-                        const SizedBox(height: 6),
-                        Text(
-                            p.completed.length == 33
-                                ? p.t('အရမ်းတော်တယ်!', 'You did it!')
-                                : p.t(
-                                    'အတူတူ ရေးကြစို့!',
-                                    'Let’s write together!',
-                                  ),
-                            style: title(19)),
-                        const SizedBox(height: 9),
-                        LinearProgressIndicator(
-                            value: p.completed.length / 33,
-                            minHeight: 11,
-                            color: teal,
-                            backgroundColor: border,
-                            borderRadius: BorderRadius.circular(10))
-                      ]))
-                ])),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(56),
-                    backgroundColor: ink,
-                    foregroundColor: paper),
-                icon: const Icon(Icons.edit_rounded, color: amber),
-                onPressed: () => open(p.next),
-                label: Text(
-                    '${p.stars(p.next) > 0 ? p.t("ပြန်လေ့ကျင့်မယ်", "Review") : p.t("ဆက်ရေးမယ်", "Continue")}  ·  ${p.next.name}',
-                    style: title(19, paper))),
-            const SizedBox(height: 6),
+            Daily(p,open,onQuiz),
             for (final world in [1, 2]) ...[
               Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),

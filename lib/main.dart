@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'core/paper.dart';
 import 'data/progress.dart';
@@ -40,21 +41,32 @@ class _Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<_Shell> with WidgetsBindingObserver {
+  Timer? midnight;
+  void refreshDate() {
+    midnight?.cancel();
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day+1);
+    midnight = Timer(tomorrow.difference(now), refreshDate);
+    setState(() {});
+  }
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    refreshDate();
     p.say('welcome');
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) refreshDate();
     p.voice.foreground(state == AppLifecycleState.resumed);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    midnight?.cancel();
     widget.p.voice.stop();
     super.dispose();
   }
@@ -62,7 +74,7 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
   Progress get p => widget.p;
   int tab = 0;
   bool practiced = false;
-  late Letter lesson = p.next;
+  late Letter lesson = p.recommended;
   Future<void> open(Letter l) async {
     p.voice.stop();
     if (p.locked(l)) {
@@ -80,7 +92,7 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
         if (i == tab) return;
         p.voice.stop();
         if (i == 3 && p.completed.isNotEmpty) p.say('album');
-        if (i == 1 && p.locked(lesson)) lesson = p.next;
+        if (i == 1 && p.locked(lesson)) lesson = p.recommended;
         if (i == 1) practiced = true;
         tab = i;
       });
@@ -144,7 +156,7 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
                             switch (tab) {
                               2 => Quiz(p, key: ValueKey(p.unlockedAll)),
                               3 => Album(p, open),
-                              _ => WorldMap(p, open),
+                              _ => WorldMap(p, open, onQuiz: () => select(2)),
                             }
                         ])))),
             bottomNavigationBar: NavigationBar(

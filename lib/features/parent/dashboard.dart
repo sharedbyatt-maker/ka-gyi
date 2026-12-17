@@ -1,3 +1,4 @@
+import 'report.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../data/progress.dart';
@@ -68,5 +69,6 @@ Future<void> parents(BuildContext context, Progress p) async {
                         onChanged: p.language,
                         title: const Text('မြန်မာ / English'),
                         subtitle: Text(p.t('မြန်မာ', 'English'))),
+                    Report(p),
                   ])))));
 }
