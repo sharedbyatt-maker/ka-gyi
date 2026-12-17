@@ -32,7 +32,7 @@ jobs:
       - run: git diff --check
       - name: Build ARM64 test APK
         env:
-          KA_GYI_VOICE_PREVIEW: "true"
+          KA_GYI_SMART_PREVIEW: "true"
         run: flutter build apk --release --split-per-abi --target-platform android-arm64
       - name: Verify APK
         run: |
@@ -50,8 +50,8 @@ jobs:
           PY
           "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)" verify --verbose --print-certs KaGyi.apk
           "$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)" dump badging KaGyi.apk > badging.txt
-          grep -F "package: name='com.kagyi.ka_gyi.voicepreview'" badging.txt
-          grep -F "application-label:'Ka Gyi Voice'" badging.txt
+          grep -F "package: name='com.kagyi.ka_gyi.smartpreview'" badging.txt
+          grep -F "application-label:'Ka Gyi Smart'" badging.txt
           sha256sum KaGyi.apk
           stat -c %s KaGyi.apk
       - uses: actions/upload-artifact@v4

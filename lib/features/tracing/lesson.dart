@@ -26,7 +26,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
   Letter get l => widget.letter;
   late Skill level = Skill.values[p.level];
   TracingEngine makeEngine() =>
-      TracingEngine(l.paths, skill: level, best: p.stars(l));
+      TracingEngine(l.paths, skill: level, best: p.stars(l), assistance: p.learning.stats(l.id).assistance);
   late TracingEngine engine = makeEngine();
   final inkCache = InkCache();
   final lines = <List<Offset>>[];
@@ -64,6 +64,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
     if (oldWidget.active != widget.active) {
       stop();
       if (widget.active) {
+        if (engine.done) engine = makeEngine();
         p.play(l);
         scheduleHint();
       }
@@ -91,7 +92,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
     if (!widget.active || mode != 0 || master || demo.isAnimating || engine.done) {
       return;
     }
-    timer = Timer(const Duration(seconds: 5), () {
+    timer = Timer(Duration(seconds: engine.assistance > 0 ? 3 : 5), () {
       if (!mounted) return;
       if (ModalRoute.of(context)?.isCurrent == true) {
         setState(() => hint = true);
@@ -276,6 +277,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
       if (mode == 0 && !master) {
         if (all) {
           engine.clear();
+          engine = makeEngine();
         } else {
           engine.undo();
         }

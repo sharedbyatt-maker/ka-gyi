@@ -24,10 +24,9 @@ class _QuizState extends State<Quiz> {
   }
 
   void round({bool initial = false}) {
-    final pool = p.letters.where((l) => !p.locked(l)).toList()..shuffle();
-    if (result == true && pool.first == target) pool.add(pool.removeAt(0));
-    target = pool.first;
-    choices = pool.take(4).toList()..shuffle();
+    target = p.quizTarget(previous: initial ? null : target);
+    final pool = p.letters.where((l) => !p.locked(l) && l != target).toList()..shuffle();
+    choices = [target, ...pool.take(3)]..shuffle();
     result = null;
     if (initial || ModalRoute.of(context)?.isCurrent == true) {
       p.playQuiz(target);
@@ -36,9 +35,10 @@ class _QuizState extends State<Quiz> {
 
   void choose(Letter l) {
     if (result == true) return;
+    final first = result == null;
     setState(() => result = l == target);
+    p.recordAnswer(target, right: result!, first: first);
     if (l == target) {
-      p.win();
       p.praise();
       timer = Timer(Duration(milliseconds: p.soundEnabled ? 1800 : 1050), () {
         if (!mounted) return;
@@ -63,7 +63,7 @@ class _QuizState extends State<Quiz> {
         child: Column(children: [
           Text('${p.t("ဘယ်အက္ခရာလဲ", "Which letter?")}   ⭐ ${p.quizScore}',
               style: title()),
-          const SizedBox(height: 10),
+          Text('${p.t("ဒီနေ့", "Today")}  ${min(3,p.learning.daily.rounds)}/3  ${p.learning.daily.rounds >= 3 ? "✓" : ""}',style: title(15,teal)),
           Container(
               decoration: card(),
               padding: const EdgeInsets.all(12),
