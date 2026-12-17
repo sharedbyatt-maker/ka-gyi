@@ -20,16 +20,18 @@ class _QuizState extends State<Quiz> {
   @override
   void initState() {
     super.initState();
-    round();
+    round(initial: true);
   }
 
-  void round() {
+  void round({bool initial = false}) {
     final pool = p.letters.where((l) => !p.locked(l)).toList()..shuffle();
     if (result == true && pool.first == target) pool.add(pool.removeAt(0));
     target = pool.first;
     choices = pool.take(4).toList()..shuffle();
     result = null;
-    p.playQuiz(target);
+    if (initial || ModalRoute.of(context)?.isCurrent == true) {
+      p.playQuiz(target);
+    }
   }
 
   void choose(Letter l) {
@@ -37,13 +39,13 @@ class _QuizState extends State<Quiz> {
     setState(() => result = l == target);
     if (l == target) {
       p.win();
-      p.play();
-      timer = Timer(const Duration(milliseconds: 1050), () {
+      p.praise();
+      timer = Timer(Duration(milliseconds: p.soundEnabled ? 1800 : 1050), () {
         if (!mounted) return;
-        setState(round);
+        setState(() => round());
       });
     } else {
-      p.playQuiz(target);
+      p.say(p.voice.pick('wrong', ['choose', 'listen', 'try']), gentle: true);
     }
   }
 
@@ -66,7 +68,7 @@ class _QuizState extends State<Quiz> {
               decoration: card(),
               padding: const EdgeInsets.all(12),
               child: TextButton.icon(
-                  onPressed: p.quizClip(target) != null && p.soundEnabled ? () => p.playQuiz(target) : null,
+                  onPressed: result != true && p.quizClip(target) != null && p.soundEnabled ? () => p.playQuiz(target) : null,
                   icon: Icon(p.quizClip(target) != null && p.soundEnabled ? Icons.volume_up_rounded : Icons.image_rounded),
                   label: Text('${target.emoji}  ${target.word}',
                       style: title(30)))),

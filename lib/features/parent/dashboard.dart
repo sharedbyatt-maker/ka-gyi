@@ -4,6 +4,7 @@ import '../../data/progress.dart';
 import '../../core/paper.dart';
 
 Future<void> parents(BuildContext context, Progress p) async {
+  p.voice.stop();
   final a = Random().nextInt(8) + 5, b = Random().nextInt(8) + 3;
   bool wrong = false;
   String answer = '';
@@ -61,7 +62,7 @@ Future<void> parents(BuildContext context, Progress p) async {
                     SwitchListTile(
                         value: p.soundEnabled,
                         onChanged: p.sound,
-                        title: Text(p.t('အသံ', 'Sound effects'))),
+                        title: Text(p.t('သင်ကြားသံနှင့် အသံများ', 'Voice and sounds'))),
                     SwitchListTile(
                         value: p.locale == 'en',
                         onChanged: p.language,

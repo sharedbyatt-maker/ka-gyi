@@ -39,12 +39,32 @@ class _Shell extends StatefulWidget {
   State<_Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<_Shell> {
+class _ShellState extends State<_Shell> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    p.say('welcome');
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    p.voice.foreground(state == AppLifecycleState.resumed);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.p.voice.stop();
+    super.dispose();
+  }
+
   Progress get p => widget.p;
   int tab = 0;
   bool practiced = false;
   late Letter lesson = p.next;
   Future<void> open(Letter l) async {
+    p.voice.stop();
     if (p.locked(l)) {
       await parents(context, p);
       if (!mounted || p.locked(l)) return;
@@ -57,6 +77,9 @@ class _ShellState extends State<_Shell> {
   }
 
   void select(int i) => setState(() {
+        if (i == tab) return;
+        p.voice.stop();
+        if (i == 3 && p.completed.isNotEmpty) p.say('album');
         if (i == 1 && p.locked(lesson)) lesson = p.next;
         if (i == 1) practiced = true;
         tab = i;

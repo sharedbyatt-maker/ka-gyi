@@ -22,6 +22,10 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.kagyi.ka_gyi"
+        // CI test builds can coexist with earlier, differently signed APKs.
+        val preview = System.getenv("KA_GYI_VOICE_PREVIEW") == "true"
+        if (preview) applicationIdSuffix = ".voicepreview"
+        manifestPlaceholders["kaGyiLabel"] = if (preview) "Ka Gyi Voice" else "Ka Gyi"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
