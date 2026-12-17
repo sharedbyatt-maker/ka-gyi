@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
-import 'package:audioplayers/audioplayers.dart';
+import 'voice.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -60,7 +60,10 @@ class Progress extends ChangeNotifier {
     }
   }
 
-  Progress(this.prefs, this.letters, this.clips);
+  final VoiceDirector voice;
+
+  Progress(this.prefs, this.letters, this.clips, {VoiceOutput? output})
+      : voice = VoiceDirector(clips, output: output);
   static Future<Progress> load() async {
     final data =
         jsonDecode(await rootBundle.loadString('assets/data/letters.json'))
@@ -117,7 +120,7 @@ class Progress extends ChangeNotifier {
 
   void sound(bool value) {
     prefs.setBool('soundEnabled', value);
-    if (!value) _player?.stop();
+    if (!value) voice.stop();
     notifyListeners();
   }
 
@@ -127,42 +130,48 @@ class Progress extends ChangeNotifier {
     return hasVoice(letter) ? 'audio/${letter.id}.mp3' : null;
   }
 
-  Future<void> playQuiz(Letter letter) => _playAsset(quizClip(letter));
-
-  Future<void> hint({required bool retry}) =>
-      _playAsset(retry ? 'audio/retry.mp3' : 'audio/start.mp3');
-
-  Future<void> _playAsset(String? file) async {
-    if (!soundEnabled || file == null || !clips.contains('assets/$file')) {
-      return;
-    }
-    try {
-      await (_player ??= AudioPlayer()).play(AssetSource(file));
-    } catch (_) {
-      // Keep the visual activity available if decoding or playback fails.
-    }
+  Future<void> playQuiz(Letter letter) {
+    final path = quizClip(letter);
+    if (!soundEnabled || path == null || locked(letter)) return Future.value();
+    return voice.play([path]);
   }
 
-  AudioPlayer? _player;
-  Future<void> play([Letter? l]) async {
-    if (!soundEnabled) return;
-    final file = l == null && !clips.contains('assets/audio/win.mp3')
-        ? 'audio/chime.wav'
-        : 'audio/${l?.id ?? "win"}.mp3';
-    try {
-      if (clips.contains('assets/$file')) {
-        await _playAsset(file);
-        return;
-      }
-      if (l == null) await SystemSound.play(SystemSoundType.click);
-    } catch (_) {
-      // Devices without an audio service retain all visual feedback.
+  Future<void> say(String key, {bool gentle = false}) {
+    if (!soundEnabled) return Future.value();
+    return voice.play(['audio/$key.mp3'], gentle: gentle);
+  }
+
+  Future<void> hint({required bool retry}) =>
+      say(retry ? 'retry' : 'start', gentle: true);
+
+  Future<void> play([Letter? l]) {
+    if (!soundEnabled || (l != null && locked(l))) return Future.value();
+    if (l != null) return say('${l.id}');
+    if (!clips.contains('assets/audio/win.mp3')) {
+      return voice.play(['audio/chime.wav']);
     }
+    return say('win');
+  }
+
+  void praise() {
+    say(voice.pick('quiz', ['win', 'great', 'correct']));
+  }
+
+  void celebrate(int score, {required bool first, required bool milestone}) {
+    if (!soundEnabled) return;
+    final bonus = first && completed.length == letters.length
+        ? 'all'
+        : milestone
+            ? 'world'
+            : first
+                ? 'sticker'
+                : voice.pick('practice', ['win', 'nice', 'better']);
+    voice.play(['audio/star$score.mp3', 'audio/$bonus.mp3']);
   }
 
   @override
   void dispose() {
-    _player?.dispose();
+    voice.close();
     super.dispose();
   }
 }

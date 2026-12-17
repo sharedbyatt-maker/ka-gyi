@@ -63,8 +63,26 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.active != widget.active) {
       stop();
-      if (widget.active) scheduleHint();
+      if (widget.active) {
+        p.play(l);
+        scheduleHint();
+      }
     }
+  }
+
+  void guide() {
+    final key = switch (engine.correction) {
+      Correction.start || Correction.returnToDot => 'retry',
+      Correction.slowDown => 'slow',
+      Correction.reverse => 'arrow',
+      null => switch (level) {
+        Skill.beginner => engine.previous == 0 ? 'start' : 'road',
+        Skill.intermediate => 'dots',
+        Skill.advanced => 'follow',
+        Skill.master => 'master',
+      },
+    };
+    p.say(key, gentle: true);
   }
 
   void scheduleHint() {
@@ -77,7 +95,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
       if (!mounted) return;
       if (ModalRoute.of(context)?.isCurrent == true) {
         setState(() => hint = true);
-        if (pointer == null) p.hint(retry: engine.correction != null);
+        if (pointer == null) guide();
       } else {
         scheduleHint();
       }
@@ -104,11 +122,17 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
     setState(() {
       stop();
       mode = next;
+      if (next == 0) {
+        p.play(l);
+      } else {
+        p.say(next == 1 ? 'free' : 'compare');
+      }
       scheduleHint();
     });
   }
 
   Future<void> chooseLevel() async {
+    p.voice.stop();
     setState(stop);
     final selected = await showModalBottomSheet<Skill>(
         context: context,
@@ -148,6 +172,12 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
         level = selected;
         p.setLevel(level.index);
         engine = makeEngine();
+        p.say(switch (level) {
+          Skill.master => 'master',
+          Skill.advanced => 'start',
+          Skill.intermediate => 'dots',
+          Skill.beginner => 'road',
+        });
         result = null;
       });
     }
@@ -158,11 +188,12 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
     timer?.cancel();
     hint = false;
     final firstWorldWin = l.world == 1 && !p.worldOneDone;
+    final first = p.stars(l) == 0;
     p.complete(l, score);
     final milestone = firstWorldWin && p.worldOneDone;
     final next = l.id < p.letters.length ? p.letters[l.id] : null;
     final atGate = next != null && p.locked(next);
-    p.play();
+    p.celebrate(score, first: first, milestone: milestone);
     showDialog<void>(
         context: context,
         builder: (ctx) => Celebration(
@@ -225,6 +256,9 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
     if (pointer != null) return;
     final match = checkShape(engine.strokes, lines);
     setState(() => result = match);
+    if (!match.passed) {
+      p.say(p.voice.pick('retry', ['again', 'gentle', 'practice']), gentle: true);
+    }
     if (match.passed) {
       finish(match.score >= 90
           ? 3
@@ -235,6 +269,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
   }
 
   void reset(bool all) {
+    p.voice.stop();
     setState(() {
       stop();
       result = null;
@@ -295,7 +330,7 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
                             ? 7 + 6 * e.pressure.clamp(0, 1)
                             : 13);
                       } else {
-                        engine.start(grid(e));
+                        if (!engine.start(grid(e))) guide();
                         scheduleHint();
                       }
                       setState(() {});
@@ -316,6 +351,8 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
                         if (accepted && engine.done) {
                           pointer = null;
                           finish(engine.stars);
+                        } else if (!accepted && engine.correction != null) {
+                          guide();
                         } else if (before != (engine.stroke, engine.previous)) {
                           scheduleHint();
                         }
@@ -460,9 +497,11 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
                         minimumSize: const Size(48, 48),
                         padding: const EdgeInsets.symmetric(horizontal: 12)),
                     onPressed: () => setState(() {
+                          p.voice.stop();
                           final was = demo.isAnimating;
                           stop();
                           if (!was) {
+                            p.say('follow');
                             demo.forward();
                           } else {
                             scheduleHint();

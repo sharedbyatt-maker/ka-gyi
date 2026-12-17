@@ -31,6 +31,7 @@ void main() {
       tester.view.physicalSize = size;
       addTearDown(tester.view.reset);
       final p = (await tester.runAsync(Progress.load))!;
+      p.sound(false);
       await tester.pumpWidget(KaGyiApp(p));
       Future<void> tap(String text) async {
         await tester.tap(find.text(text).first);
