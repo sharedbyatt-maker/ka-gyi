@@ -166,8 +166,11 @@ void main() {
       await tester.tap(find.text(label).first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      await tester.idle();
+      expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+          {'Practice': 1, 'Play': 2, 'Home': 0}[label]);
       if (label == 'Practice') {
-        expect(speaker.calls.last,'audio/1.mp3');
+        expect(speaker.calls.last,'audio/1.mp3', reason: speaker.calls.toString());
       }
       if (label == 'Play') {
         expect(speaker.calls.last,startsWith('audio/quiz_'));

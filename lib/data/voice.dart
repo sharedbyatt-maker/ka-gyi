@@ -70,7 +70,8 @@ class VoiceDirector {
   }
 
   Future<void> _silence() async {
-    await _listener?.cancel();
+    // cancel() detaches immediately. Platform cleanup can complete later.
+    unawaited(_listener?.cancel());
     _listener = null;
     await _output.stop();
   }
@@ -107,8 +108,10 @@ class VoiceDirector {
 
   Future<void> _part(List<String> paths, int index, int ticket) async {
     if (ticket != _generation) return;
-    _listener = _output.completed.take(1).listen((_) {
+    _listener = _output.completed.listen((_) {
       if (ticket != _generation) return;
+      unawaited(_listener?.cancel());
+      _listener = null;
       if (index + 1 == paths.length) {
         _busy = false;
       } else {
