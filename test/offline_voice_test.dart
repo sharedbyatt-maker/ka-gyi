@@ -166,8 +166,12 @@ void main() {
       await tester.tap(find.text(label).first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      if (label == 'Practice') expect(speaker.calls.last,'audio/1.mp3');
-      if (label == 'Play') expect(speaker.calls.last,startsWith('audio/quiz_'));
+      if (label == 'Practice') {
+        expect(speaker.calls.last,'audio/1.mp3');
+      }
+      if (label == 'Play') {
+        expect(speaker.calls.last,startsWith('audio/quiz_'));
+      }
     }
     expect(speaker.calls.last,'stop');
     await tester.pumpWidget(const SizedBox.shrink());
