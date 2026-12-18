@@ -4,6 +4,8 @@ The Android preview runs offline, uses a separate application ID and the CI debu
 
 ## Provisioning
 
+For automated setup see [server/README.md](../server/README.md). Manual provisioning also requires SALES_ENABLED=true to allow new manual sales after verification. Keep it off until launch.
+
 1. Use a separate Cloudflare project for Ka Gyi. From server/, run npx wrangler@4 d1 create kagyi-staging. Put its UUID in a private copy of wrangler.toml in the same directory. Use distinct names, databases, keys and secrets for staging and production. Apply migrations with npx wrangler@4 d1 migrations apply DB --remote --config wrangler.private.toml. Run the Node 24 tests before deployment. Never import customer data into staging.
 2. Generate an independent RSA 2048-bit or larger PKCS8 PEM with openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 in a secure directory outside the repo. Export only the public key with openssl pkey -in receipt.pem -pubout -outform DER | openssl base64 -A. The resulting single line is KAGYI_PUBLIC_KEY. Set SIGNING_KEY to the private PEM on the Worker.
 3. Use npx wrangler@4 secret put NAME --config wrangler.private.toml for each secret. Set ADMIN_KEY and OTP_SECRET to independent strong random values (openssl rand -hex 32 each). Enroll a 32-character uppercase base32 ADMIN_TOTP secret in an authenticator, SHA1, six digits, 30 seconds. Use a single operator and rotate on access changes. Never embed these secrets in the mobile build or frontend.

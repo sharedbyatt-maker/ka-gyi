@@ -9,6 +9,7 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
@@ -16,5 +17,5 @@ jobs:
           node-version: 24
       - run: node --experimental-strip-types --test server/worker.test.mjs
       - run: node --check server/public/admin.js && node --check server/public/delete.js
-      - run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/worker
+      - run: node setup.mjs --test-local && node --experimental-strip-types smoke.mjs
         working-directory: server
