@@ -32,7 +32,7 @@ function lock(){
  for(const id of ["auth","search","create"])el(id).reset();
  for(const id of ["totals","methods","chart","sum","services","updated","formMessage","remaining"])el(id).replaceChildren();
  document.querySelector("tbody").replaceChildren();
- el("add").disabled=el("activate").disabled=el("testMail").disabled=true;
+ el("add").disabled=el("activate").disabled=true;canApprove=false;existing=null;
  message("");
 }
 async function request(path,data){
@@ -46,7 +46,7 @@ async function request(path,data){
  if(!res.ok){
    if(res.status===403 && path!=="login")lock();
    throw Error(({denied:"Sign in with the current code",used:"Code already used. Wait for a new code.",
-    slow:"Too many attempts. Try again later.",mailFailed:"Delivery request failed. Check the sender and provider key.",mailOffline:"Email is not configured.",salesDisabled:"Sales are paused.",duplicate:"Already recorded. Check the transaction ID."})[result.error]||"Request failed");
+    slow:"Too many attempts. Try again later.",pairCode:"Check the device code, expiry and matching email.",pairExpired:"Request a new code.",alreadyActive:"Already active. Use Approve device on the original sale.",inactiveSale:"Original sale is no longer active.",deviceLimit:"Three devices in use. Remove an old device first.",mailFailed:"Delivery request failed. Check the sender and provider key.",mailOffline:"Email is not configured.",salesDisabled:"Sales are paused.",duplicate:"Already recorded. Check the transaction ID."})[result.error]||"Request failed");
  }
  if(path!=="login" && (session==="" || headers.Authorization!=="Bearer "+session))throw Error("Session ended");
  return result;
@@ -65,7 +65,7 @@ async function update(path,data,success){
   if(e instanceof TypeError||e instanceof SyntaxError)return "Result unknown. Check the transaction before retrying.";
   throw e;
  }
- if(path==="sale"){el("editor").close();el("create").reset();el("search").reset()}
+ if(path==="sale"||path==="approve"){el("editor").close();el("create").reset();el("search").reset()}
  const text=success+(result.removed===undefined?"":" "+result.removed);
  try{if(path==="sale")await list("payments",0,{});else await list();return text}
  catch{return text+". Refresh failed. Do not submit again."}
@@ -97,16 +97,16 @@ function renderOverview(v){
   box.append(row,track,cell("small",money(m.count)+" payments · "+pct+"% of revenue"));return box;
  }));
 }
+let canApprove=false,existing=null;
 function config(cfg){
+ canApprove=cfg.sales;
  el("add").disabled=el("activate").disabled=!cfg.sales;
  el("notice").hidden=cfg.sales||page==="setup";
- el("configuration").textContent=cfg.mail?"Sales paused · New activations are disabled.":"Sales paused · Set up email delivery before activation.";
- const services=[["Manual sales",cfg.sales,"Enabled","Paused"],["Email OTP"+(cfg.provider?" · "+cfg.provider:""),cfg.mail],["Receipt signing",cfg.signing],["Google Play",cfg.play]];
+ el("configuration").textContent="Sales paused · Device approvals disabled.";
+ const services=[["Manual sales",cfg.sales,"Enabled","Paused"],["Device approval",cfg.sales,"Enabled","Paused"],["Receipt signing",cfg.signing],["Google Play",cfg.play]];
  el("services").replaceChildren(...services.map(([label,on,yes="Configured",no="Not configured"])=>{
    const item=cell("div",label,"service");item.append(cell("span",on?yes:no,on?"badge good":"badge off"));return item;
  }));
- el("instructions").textContent=cfg.mail?"Send a test to the configured sender address. Check the inbox and spam folder before accepting orders.":"Add BREVO_API_KEY and MAIL_FROM under Cloudflare runtime secrets. Use the email address verified in Brevo.";
- el("testMail").disabled=!cfg.mail;
 }
 function renderRow(s,i){
  const tr=cell("tr",""),date=s.created*1000;
@@ -118,8 +118,17 @@ function renderRow(s,i){
   const tools=cell("div",""),revoke=cell("button","Revoke","danger"),reset=cell("button","Reset devices","light");
   revoke.onclick=()=>{if(confirm("Revoke "+s.reference+" for "+s.email+"?"))run(()=>update("revoke",{id:s.id},"Revoked"))};
   reset.onclick=()=>{if(confirm("Sign out every parent device for "+s.email+"?"))run(()=>update("reset",{id:s.id},"Devices removed:"))};
-  tools.append(reset,revoke);cells[6].append(tools);
+  const approve=cell("button","Approve device · "+(s.devices||0)+"/3");
+  approve.disabled=!canApprove;
+  approve.onclick=()=>openEditor(s);
+  tools.append(approve,reset,revoke);cells[6].append(tools);
  }else cells[6].textContent="—";
+ if(s.deletion_requested && s.email){
+  const erase=cell("button","Review deletion","danger");
+  erase.onclick=()=>{if(prompt("Verify ownership through the original contact first. This permanently removes ALL parent access and email. Type the verified email to confirm.")===s.email)
+    run(()=>update("erase",{id:s.id,email:s.email,confirmed:true},"Parent access deleted"))};
+  cells[6].append(erase);
+ }
  tr.append(...cells);return tr;
 }
 async function list(target=page,start=offset,filters=query){
@@ -146,7 +155,6 @@ function navigate(target){run(async()=>{await list(target,0,{});window.scrollTo(
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>navigate(b.dataset.page));
 el("all").onclick=()=>navigate("payments");el("review").onclick=()=>navigate("setup");
 el("refresh").onclick=()=>run(async()=>{await list();return "Sales refreshed"});
-el("testMail").onclick=()=>run(async()=>{await request("test-mail",{});return "Test accepted by the provider. Check your inbox."});
 function tick(){
  const left=Math.ceil((expires-Date.now())/1000);
  if(left<=0){lock();message("Session ended");return}
@@ -167,11 +175,29 @@ window.addEventListener("pagehide",lock);
 document.addEventListener("visibilitychange",()=>{if(session)tick()});
 el("next").onclick=()=>run(()=>list(page,offset+100));
 el("prev").onclick=()=>run(()=>list(page,Math.max(0,offset-100)));
-el("add").onclick=()=>{if(!busy){el("formMessage").textContent="";el("editor").showModal()}};
+function openEditor(s){
+ if(busy||!canApprove)return;
+ existing=s;
+ const form=el("create");form.reset();
+ form.elements.email.readOnly=!!s;
+ form.elements.email.value=s?.email||"";
+ el("paymentFields").hidden=!!s;
+ el("paymentFields").querySelectorAll("input,select").forEach(f=>f.disabled=!!s);
+ el("dialogTitle").textContent=s?"Approve another device":"Activate lifetime access";
+ el("confirmText").textContent=s?"I verified the owner through the original contact and payment record.":"ငွေဝင်ကြောင်းနှင့် မိဘ၏ကုဒ်ကို စစ်ပြီးပါပြီ";
+ el("activate").textContent=s?"Approve device":"Activate access";
+ el("formMessage").textContent="";el("editor").showModal();
+}
+el("add").onclick=()=>openEditor(null);
 el("close").onclick=()=>el("editor").close();
 el("create").onsubmit=e=>{
  e.preventDefault();const data=Object.fromEntries(new FormData(e.target));data.amount=Number(data.amount);data.confirmed=data.confirmed==="on";
- if(confirm("Activate "+data.email+" for "+money(data.amount)+" MMK via "+data.provider+" · "+data.reference+"?"))run(()=>update("sale",data,"Sale saved"));
+ if(existing){
+   if(confirm("Approve "+data.deviceCode+" for "+existing.email+" without a new payment?"))
+     run(()=>update("approve",{email:existing.email,id:existing.id,deviceCode:data.deviceCode,confirmed:data.confirmed},"Device approved"));
+   return;
+ }
+ if(confirm("Activate "+data.deviceCode+" · "+data.email+" for "+money(data.amount)+" MMK via "+data.provider+" · "+data.reference+"?"))run(()=>update("sale",data,"Sale saved"));
 };
 el("search").onsubmit=e=>{e.preventDefault();run(()=>list("payments",0,{email:el("filter").value.trim(),provider:el("method").value,status:el("status").value}))};
 el("clear").onclick=()=>navigate("payments");

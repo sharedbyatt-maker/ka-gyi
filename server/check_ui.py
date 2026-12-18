@@ -35,8 +35,11 @@ with sync_playwright() as p:
   shot('main')
   page.click('#all');page.wait_for_selector('#search');shot('pay')
   page.fill('#filter','unknown');page.press('#filter','Enter');page.wait_for_selector('#empty');page.click('#clear')
-  page.click('nav [data-page=setup]');page.wait_for_selector('#testMail');page.click('#testMail');page.wait_for_selector('#msg:not(:empty)')
-  page.click('#add');page.fill('[name=email]','test@example.org');page.fill('[name=amount]','12500');page.fill('[name=reference]','WRONG!');assert not page.locator('[name=reference]').evaluate('e=>e.checkValidity()');page.fill('[name=reference]','TEST-2027');page.check('[name=confirmed]');page.on('dialog',lambda d:d.accept());page.click('#activate');page.wait_for_selector('#editor',state='hidden')
+  page.click('nav [data-page=setup]');page.wait_for_selector('#services')
+  page.click('#add');page.fill('[name=email]','test@example.org');page.fill('[name=deviceCode]','KG-1234-5678');page.fill('[name=amount]','12500');page.fill('[name=reference]','WRONG!');assert not page.locator('[name=reference]').evaluate('e=>e.checkValidity()');page.fill('[name=reference]','TEST-2027');page.check('[name=confirmed]');page.on('dialog',lambda d:d.accept());page.click('#activate');page.wait_for_selector('#editor',state='hidden')
+  page.get_by_text("Approve device · 0/3").first.click()
+  assert page.locator('[name=email]').get_attribute('readonly') is not None
+  page.fill('[name=deviceCode]','KG-3456-5678');page.check('[name=confirmed]');page.click('#activate');page.wait_for_selector('#editor',state='hidden')
   page.click('#exit');page.wait_for_selector('#login');assert page.locator('tbody tr').count()==0
   page.close()
  b.close()

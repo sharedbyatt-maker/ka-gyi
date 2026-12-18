@@ -13,7 +13,13 @@ class Access extends ChangeNotifier {
   static const channel = MethodChannel('kagyi/store');
   static const endpoint = String.fromEnvironment('KAGYI_API');
   static const publicKey = String.fromEnvironment('KAGYI_PUBLIC_KEY');
-  bool get configured => _transport != null || endpoint.startsWith('https://') && publicKey.isNotEmpty;
+  bool _deviceTest=false;
+  bool get deviceTest=>_deviceTest;
+  String _previewKey='';
+  String pairCode='',_pairSecret='';
+  DateTime? pairExpiry;
+  bool get waiting=>_pairSecret.isNotEmpty;
+  bool get configured => (_deviceTest && endpoint.startsWith('https://')) || _transport != null || endpoint.startsWith('https://') && publicKey.isNotEmpty;
   bool _demo = false, _trial = false, busy = false;
   bool get demo => _demo;
   bool get premium => _trial || _grants.isNotEmpty;
@@ -31,12 +37,16 @@ class Access extends ChangeNotifier {
   }
   Future<bool> _valid(String source,String value) async => value.isNotEmpty &&
     await channel.invokeMethod<bool>('check',{'id':source,'value':value,
-        'key':publicKey,'installation':installation}) == true;
+        'key':_deviceTest?_previewKey:publicKey,'installation':installation}) == true;
 
   Future<void> init() async {
     if(const bool.fromEnvironment('PREVIEW')){
       _demo = await channel.invokeMethod<bool>('preview') == true;
       if(_demo) return;
+    }
+    if(const bool.fromEnvironment('PAIRING_PREVIEW')){
+      _deviceTest=await channel.invokeMethod<bool>('devicePreview')==true;
+      if(_deviceTest)_previewKey=await _get('pairKey');
     }
     if(!configured)return;
     installation=await _get('installation');
@@ -56,6 +66,32 @@ class Access extends ChangeNotifier {
         }
       }catch(_){await _save(id,'');}
     }
+    final pending=await _get('pair');
+    if(pending.isNotEmpty && !parent){
+      try{_readPair(jsonDecode(pending) as Map<String,dynamic>);}
+      catch(_){await _discardPair();}
+    }
+    if(parent && pending.isNotEmpty)await _discardPair();
+  }
+
+  void _readPair(Map<String,dynamic> record){
+    pairCode=record['code'] as String;
+    pairExpiry=DateTime.fromMillisecondsSinceEpoch((record['expires'] as int)*1000);
+    _pairSecret=record['token'] as String;
+  }
+  Future<void> _discardPair()async{
+    pairCode='';_pairSecret='';pairExpiry=null;
+    await _save('pair','');
+  }
+  Future<void> _poll()async{
+    if(!waiting || parent)return;
+    final data=await _request('pair-status',{'token':_pairSecret});
+    if(data['state']=='waiting'){message='waiting';return;}
+    if(data['state']=='revoked'||data['state']=='expired'){
+      await _discardPair();message='pairExpired';return;
+    }
+    await _accept('parent',_pairSecret,data);
+    await _discardPair();
   }
 
   void preview(bool value) {
@@ -116,7 +152,7 @@ class Access extends ChangeNotifier {
   }
 
   Future<void> loadPrice() async {
-    if(!configured || _demo || price.isNotEmpty)return;
+    if(!configured || _demo || deviceTest || price.isNotEmpty)return;
     try{
       price=await channel.invokeMethod<String>('price')??'';
       notifyListeners();
@@ -128,6 +164,10 @@ class Access extends ChangeNotifier {
     busy=true;
     notifyListeners();
     try{
+      if(waiting){
+        try{await _poll();}catch(_){/* Retry when connectivity returns. */}
+        if(parent)return;
+      }
       for(final id in _tokens.keys.toList()){
         final token=_tokens[id]!;
         try{
@@ -150,8 +190,36 @@ class Access extends ChangeNotifier {
     try{
       if(!configured || _demo || installation.isEmpty){throw PlatformException(code:'setup');}
       switch(action){
+        case 'pair':
+          if(parent||waiting)return;
+          final address=email.trim().toLowerCase();
+          if(!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(address)){
+            throw PlatformException(code:'email');
+          }
+          final record=await _request('pair',{'email':address});
+          if(_deviceTest){
+            _previewKey=record['key'] as String;
+            await _save('pairKey',_previewKey);
+          }else if(_transport==null && record['key']!=publicKey){
+            throw PlatformException(code:'setup');
+          }
+          await _save('pair',jsonEncode(record));
+          _readPair(record);message='waiting';
+        case 'pair-status':
+          await _poll();
+        case 'cancel-pair':
+          if(!waiting)return;
+          await _request('cancel-pair',{'token':_pairSecret});
+          await _discardPair();message='cancel';
+        case 'request-erase':
+          final current=_tokens['parent'];
+          if(current==null)throw PlatformException(code:'expired');
+          final result=await _request(action,{'token':current});
+          if(result['ok']!=true)throw PlatformException(code:'expired');
+          message='erasePending';
         case 'buy':
         case 'restore':
+          if(_deviceTest)return;
           await _store(action);
         case 'otp':
           await _request('otp',{'email':email,'erase':erase});

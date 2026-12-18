@@ -100,4 +100,48 @@ void main(){
     expect(a.needsLogin,isFalse);
     expect(a.premium,isTrue);
   });
+
+  test('device approval persists until a verified grant arrives',()async{
+    var approved=false;
+    Future<Map<String,dynamic>> transport(String path,Map<String,Object> b)async{
+      if(path=='pair'){
+        expect(b['email'],'owner@example.org');
+        return {'token':'secret','code':'KG-1234-5678','expires':2000000000};
+      }
+      expect(b['token'],'secret');
+      return approved?{'state':'active','receipt':'signed-parent-${b["installation"]}'}:{'state':'waiting'};
+    }
+    final a=Access.testing(transport);
+    await a.init();
+    await a.perform('pair',email:' OWNER@example.org ');
+    expect(a.waiting,isTrue);
+    expect(a.premium,isFalse);
+    final b=Access.testing(transport);
+    await b.init();
+    expect(b.pairCode,'KG-1234-5678');
+    await b.refresh();
+    expect(b.premium,isFalse);
+    approved=true;
+    await b.perform('pair-status');
+    expect(b.parent,isTrue);
+    expect(b.waiting,isFalse);
+    final c=Access.testing((_,__)async=>throw Exception('offline'));
+    await c.init();
+    expect(c.parent,isTrue);
+    expect(c.waiting,isFalse);
+  });
+  test('cancellation and expiry release the pending device without granting access',()async{
+    final a=Access.testing((path,body)async=>path=='pair'?
+      {'token':'test','code':'KG-AABB-CCDD','expires':2000000000}:{'state':'revoked'});
+    await a.init();
+    await a.perform('pair',email:'invalid');
+    expect(a.message,'email');
+    for(final action in ['cancel-pair','pair-status']){
+      await a.perform('pair',email:'test@example.org');
+      await a.perform(action);
+      expect(a.premium,isFalse);
+      expect(a.waiting,isFalse);
+      expect(vault['pair'],isEmpty);
+    }
+  });
 }

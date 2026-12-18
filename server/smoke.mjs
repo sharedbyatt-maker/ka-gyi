@@ -18,12 +18,18 @@ try{
  }
  const status=await fetch(root+'/api/health');
  assert.equal(status.status,200);
- assert.equal((await status.json()).schema,3);
+ assert.equal((await status.json()).schema,4);
  assert.match(await (await fetch(root+'/admin')).text(),/id="signin"/);
  async function post(path,token,otp=''){
    return fetch(root+'/api/admin/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'X-Code':otp},body:'{}'});
  }
  assert.equal((await post('list','no')).status,403);
+ const installation='x'.repeat(32);
+ const pair=await fetch(root+'/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'smoke@example.org',installation})});
+ assert.equal(pair.status,200);
+ const data=await pair.json();
+ assert.equal(data.key,readFileSync('.wrangler/smoke/public-key.txt','utf8'));
+ assert.match(data.code,/^KG-[A-F0-9]{4}-[A-F0-9]{4}$/);
  const otp=await totp(config.ADMIN_TOTP,Date.now()/1000);
  const login=await post('login',config.ADMIN_KEY,otp);
  assert.equal(login.status,200);

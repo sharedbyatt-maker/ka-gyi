@@ -1,6 +1,6 @@
-# Ka Gyi 1.4.1 release checklist
+# Ka Gyi 1.4.2 release checklist
 
-The Android preview runs offline, uses a separate application ID and the CI debug signer, and cannot bill or log into production. In Settings, answer the parent question and select Try Premium to simulate an entitlement for this session. Select a learner under Family. Complete 33 letters in one profile to enable PDF export. Reopening the process resets the simulation and keeps local learning data.
+Use the device approval instructions in server/README.md for 1.4.2. The CI Android preview connects to the live pairing API with a separate application ID and debug signer. Billing is disabled in this preview. No email service is needed for manual pairing. Legacy mail settings below apply only to the legacy flow.
 
 ## Provisioning
 

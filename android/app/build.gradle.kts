@@ -26,8 +26,8 @@ android {
         applicationId = "com.kagyi.ka_gyi"
         // CI test builds can coexist with earlier, differently signed APKs.
 
-        if (preview) applicationIdSuffix = ".stabilitypreview"
-        manifestPlaceholders["kaGyiLabel"] = if (preview) "Ka Gyi 1.4.1" else "Ka Gyi"
+        if (preview) applicationIdSuffix = ".devicepreview"
+        manifestPlaceholders["kaGyiLabel"] = if (preview) "Ka Gyi 1.4.2" else "Ka Gyi"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(23, flutter.minSdkVersion)

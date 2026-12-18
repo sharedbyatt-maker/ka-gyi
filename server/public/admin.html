@@ -51,16 +51,16 @@
  </section>
  <section id="setup" hidden>
   <article><h2>Service configuration</h2><p>These indicators show settings, not delivery or purchase verification.</p><div id="services"></div></article>
-  <article><h2>Test email delivery</h2><p id="instructions"></p><button id="testMail" disabled>Send test to sender</button></article>
+  <article><h2>Device approval</h2><p>New sale · Verify the wallet receipt, parent email and matching device code. Each code expires in 24 hours.</p><p>Existing family · Find the original sale in Payments. Verify the owner through the original conversation before approving another device. Three active devices per email.</p><p>Only turn on SALES_ENABLED after testing. Email delivery is not required.</p></article>
  </section>
  <footer>Ka Gyi · Merchant console <span id="updated"></span></footer>
 </div></main>
 <dialog id="editor" aria-labelledby="dialogTitle"><div class="between"><h2 id="dialogTitle">Activate lifetime access</h2><button id="close" class="light" aria-label="Close">✕</button></div>
 <form id="create"><label>Parent email<input name="email" type="email" required maxlength="254" autocomplete="off"></label>
-<label>Payment method<select name="provider"><option>KBZPay</option><option>WavePay</option></select></label>
+<label>Device code<input name="deviceCode" placeholder="KG-83F2-A91C" required autocomplete="off" maxlength="14"></label><div id="paymentFields"><label>Payment method<select name="provider"><option>KBZPay</option><option>WavePay</option></select></label>
 <label>Amount · MMK<input name="amount" type="number" min="1" max="100000000" required></label>
 <label>Transaction ID<input name="reference" pattern="[0-9A-Za-z\-]{5,64}" required autocomplete="off"></label>
-<label class="check"><input type="checkbox" name="confirmed" required> ငွေဝင်ကြောင်း စစ်ပြီးပါပြီ</label>
+</div><label class="check"><input type="checkbox" name="confirmed" required><span id="confirmText">ငွေဝင်ကြောင်း စစ်ပြီးပါပြီ</span></label>
 <button id="activate" disabled>Activate access</button><output id="formMessage"></output></form></dialog>
 <output id="msg" role="status"></output>
 <script src="/admin.js"></script></body></html>
