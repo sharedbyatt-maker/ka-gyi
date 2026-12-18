@@ -1,0 +1,6 @@
+{
+  "name": "kagyi-premium",
+  "private": true,
+  "scripts": { "deploy": "node deploy.mjs" },
+  "devDependencies": { "wrangler": "4.176.0" }
+}

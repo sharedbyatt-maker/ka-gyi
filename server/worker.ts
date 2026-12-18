@@ -1,10 +1,16 @@
 import {base64,encode,receipt,verifyPlay} from "./play.ts";
 
 type Env = {
-  DB:D1Database, ASSETS:Fetcher, ADMIN_KEY:string, ADMIN_TOTP:string,
+  SALES_ENABLED?:string, DB:D1Database, ASSETS:Fetcher, ADMIN_KEY:string, ADMIN_TOTP:string,
   OTP_SECRET:string, RESEND_KEY:string, MAIL_FROM:string,
   PLAY_CREDENTIALS:string, SIGNING_KEY:string
 };
+function ready(e:Env){
+  const mail=Boolean(e.RESEND_KEY && e.MAIL_FROM && e.OTP_SECRET?.length>=32);
+  const signing=Boolean(e.SIGNING_KEY?.includes("BEGIN PRIVATE KEY"));
+  const play=Boolean(e.PLAY_CREDENTIALS && signing);
+  return {mail,signing,play,sales:mail && signing && e.SALES_ENABLED==="true"};
+}
 const now = () => Math.floor(Date.now()/1000);
 const digest = async (s:string) => base64(await crypto.subtle.digest("SHA-256",encode(s)));
 function response(value:object,status=200) {
@@ -79,6 +85,7 @@ async function api(req:Request, e:Env, path:string){
       return response({removed:result.meta.changes});
     }
     if(path==="admin/sale"){
+      if(!ready(e).sales)return fail("salesDisabled",503);
       const ref=String(b.reference||"").trim().toUpperCase();
       if(!validEmail || !["KBZPay","WavePay"].includes(b.provider) || !/^[0-9A-Z-]{5,64}$/.test(ref) ||
          !Number.isSafeInteger(b.amount) || b.amount<=0 || b.amount>100000000 || b.confirmed!==true)return fail("invalid");
@@ -96,7 +103,7 @@ async function api(req:Request, e:Env, path:string){
       const rows=await sql("SELECT * FROM sales WHERE (?='' OR email=? OR reference=?) ORDER BY created DESC,id LIMIT 100 OFFSET ?",email,email,email.toUpperCase(),offset).all();
       const totals=await db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(amount),0) AS total, COALESCE(SUM(CASE WHEN date(created,'unixepoch','+390 minutes')=date('now','+390 minutes') THEN amount ELSE 0 END),0) AS today FROM sales WHERE active=1").first();
       const play=await db.prepare("SELECT COUNT(*) AS count FROM purchases WHERE active=1").first();
-      return response({rows:rows.results,totals,play});
+      return response({rows:rows.results,totals,play,configuration:ready(e)});
     }
     return fail("missing",404);
   }
@@ -107,6 +114,7 @@ async function api(req:Request, e:Env, path:string){
     const purpose=path==="erase" || (path==="otp" && b.erase===true) ? "erase":"login";
     const hash=(code:string)=>digest(JSON.stringify([e.OTP_SECRET,email,purpose,code]));
     if(path==="otp"){
+      if(!ready(e).mail)return fail("mailOffline",503);
       if(!await limit("mail:"+email,3,900) || !await limit("send:"+ip,8,900))return fail("slow",429);
       const account=await sql("SELECT 1 FROM sales WHERE email=? LIMIT 1",email).first();
       if(account){
@@ -185,6 +193,12 @@ async function api(req:Request, e:Env, path:string){
 export default {
   async fetch(req:Request,e:Env) {
     const path=new URL(req.url).pathname;
+    if(path==="/api/health" && req.method==="GET"){
+      try{
+        await e.DB.prepare("SELECT sessions.device_id FROM sessions,admin_sessions,sales,purchases,challenges,limits,audit LIMIT 0").all();
+        return response({service:"ka-gyi",schema:2,ok:true});
+      }catch{return response({ok:false},503)}
+    }
     if(!path.startsWith("/api/"))return e.ASSETS.fetch(req);
     try {return await api(req,e,path.slice(5))}
     catch {return response({error:"unavailable"},503)}

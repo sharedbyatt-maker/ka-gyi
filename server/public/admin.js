@@ -48,6 +48,14 @@ function cell(tag,text){const c=document.createElement(tag);c.textContent=text;r
 async function list(){
  const v=await request("list",{email:el("filter").value,offset});
  el("sales").hidden=false;
+ const cfg=v.configuration;
+ el("activate").disabled=!cfg.sales;
+ el("configuration").textContent=[
+   cfg.sales?"Sales enabled":"Sales paused",
+   "Email: "+(cfg.mail?"configured":"not configured"),
+   "Signing: "+(cfg.signing?"configured":"not configured"),
+   "Play: "+(cfg.play?"configured":"not configured")
+ ].join(" · ");
  el("totals").replaceChildren(...[["Today · MMK",v.totals.today],["Active sales · MMK",v.totals.total],["Local sales · active",v.totals.count],["Play · last verified",v.play.count]].map(([label,value])=>{
  const box=cell("div",label);box.append(cell("strong",value.toLocaleString()));return box;
  }));

@@ -6,13 +6,13 @@
 <button id="signin">Sign in</button><small> 15 minute session. Each code works once.</small></section>
 <output id="msg" role="status"></output>
 <main hidden id="sales"><button id="refresh">Refresh sales</button> <small id="remaining"></small><div id="totals"></div>
-<section><h2>Activate lifetime access</h2>
+<section><p id="configuration" role="status"></p><h2>Activate lifetime access</h2>
 <form id="create"><input name="email" type="email" placeholder="Parent email" required>
 <select name="provider"><option>KBZPay</option><option>WavePay</option></select>
 <input name="amount" type="number" min="1" placeholder="MMK" required>
 <input name="reference" placeholder="Transaction ID" minlength="5" required>
 <label><input type="checkbox" name="confirmed" required> ငွေဝင်ကြောင်း စစ်ပြီးပါပြီ</label>
-<button>Activate</button></form></section>
+<button id="activate" disabled>Activate</button></form></section>
 <section><h2>Local payments</h2>
 <form id="search"><input id="filter" placeholder="Exact email or payment ID"><button>Search</button></form>
 <div class="scroll"><table><thead><tr><th>Date</th><th>Parent</th><th>Method</th><th>Reference</th><th>MMK</th><th>Access</th><th>Devices</th></tr></thead><tbody></tbody></table></div>

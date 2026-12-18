@@ -16,7 +16,7 @@ function prepare(query){
 }
 const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
 const pem=privateKey.export({format:"pem",type:"pkcs8"});
-const env={DB:{prepare,batch:statements=>statements.map(s=>s.run())},SIGNING_KEY:pem,ADMIN_KEY:'a'.repeat(35),ADMIN_TOTP:'B'.repeat(32),OTP_SECRET:'c'.repeat(40),PLAY_CREDENTIALS:JSON.stringify({private_key:pem,client_email:"test@example.org"})};
+const env={SALES_ENABLED:"true",RESEND_KEY:"mock",MAIL_FROM:"test@example.org",DB:{prepare,batch:statements=>statements.map(s=>s.run())},SIGNING_KEY:pem,ADMIN_KEY:'a'.repeat(35),ADMIN_TOTP:'B'.repeat(32),OTP_SECRET:'c'.repeat(40),PLAY_CREDENTIALS:JSON.stringify({private_key:pem,client_email:"test@example.org"})};
 const email="test@example.org",installation='d'.repeat(32);
 let code,state=0,ack=0;
 globalThis.fetch=async(url,opts)=>{
@@ -54,6 +54,13 @@ test('Admin MFA, duplicate sales, OTP replay, device binding, revoke, delete',as
  await login();
  const data={provider:"WavePay",amount:9900,reference:"abcde",confirmed:true};
  await call("admin/sale",data,403,false);
+ delete env.SALES_ENABLED;
+ await call("admin/sale",data,503);
+ env.SALES_ENABLED="true";
+ const mail=env.RESEND_KEY;
+ delete env.RESEND_KEY;
+ await call("admin/sale",data,503);
+ env.RESEND_KEY=mail;
  await call("admin/sale",{...data,confirmed:false},400);
  const sale=await call("admin/sale",data);
  clock+=1;
