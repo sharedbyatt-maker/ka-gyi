@@ -1,0 +1,147 @@
+import {base64,encode,receipt,verifyPlay} from "./play.ts";
+
+type Env = {
+  DB:D1Database, ASSETS:Fetcher, ADMIN_KEY:string, ADMIN_TOTP:string,
+  OTP_SECRET:string, RESEND_KEY:string, MAIL_FROM:string,
+  PLAY_CREDENTIALS:string, SIGNING_KEY:string
+};
+const now = () => Math.floor(Date.now()/1000);
+const digest = async (s:string) => base64(await crypto.subtle.digest("SHA-256",encode(s)));
+function response(value:object,status=200) {
+  return Response.json(value,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+}
+function same(a:string,b:string){
+  if(a.length!==b.length)return false;
+  let diff=0;
+  for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  return diff===0;
+}
+export async function totp(secret:string,time:number){
+  const bits=[...secret].map(c=>"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5,"0")).join("");
+  const raw = Uint8Array.from(bits.match(/.{8}/g)!,v=>parseInt(v,2));
+  const key=await crypto.subtle.importKey("raw",raw,{name:"HMAC",hash:"SHA-1"},false,["sign"]);
+  const counter=new DataView(new ArrayBuffer(8));
+  counter.setBigUint64(0, BigInt(Math.floor(time/30)));
+  const h=new DataView(await crypto.subtle.sign("HMAC",key,counter));
+  return String((h.getUint32(h.getUint8(19)&15)&0x7fffffff)%1000000).padStart(6,"0");
+}
+async function api(req:Request, e:Env, path:string){
+  if(req.method!=="POST" || !req.headers.get("content-type")?.startsWith("application/json")) return response({},405);
+  if(req.headers.has("Origin") && req.headers.get("Origin")!==new URL(req.url).origin)return response({},403);
+  if(Number(req.headers.get("content-length"))>8192)return response({},413);
+  const db=e.DB, sql=(s:string,...args:(string|number)[])=>db.prepare(s).bind(...args);
+  const fail=(error:string,status=400)=>response({error},status);
+  const time=now();
+  async function limit(key:string,max:number,window:number){
+    const bucket=await digest(key+":"+Math.floor(time/window));
+    const row=await sql("INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits",bucket,time+window).first<{hits:number}>();
+    return !!row && row.hits<=max;
+  }
+  const ip=req.headers.get("CF-Connecting-IP") || "local";
+  if(!await limit(ip+path,30,60))return fail("slow",429);
+  const raw=await req.text();
+  if(raw.length>8192)return fail("size");
+  let b;
+  try{ b=JSON.parse(raw); }catch{return fail("invalid")}
+  if(!b || typeof b!=="object")return fail("invalid");
+  const email=String(b.email||"").trim().toLowerCase();
+  const validEmail=email.length<=254 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email);
+  if(path.startsWith("admin/")){
+    if(!e.ADMIN_KEY || e.ADMIN_KEY.length<32 || !/^[A-Z2-7]{32}$/.test(e.ADMIN_TOTP||"") ||
+      !same(req.headers.get("Authorization")||"","Bearer "+e.ADMIN_KEY) ||
+      !same(req.headers.get("X-Code")||"",await totp(e.ADMIN_TOTP,time))) return fail("denied",403);
+    if(path==="admin/sale"){
+      const ref=String(b.reference||"").trim().toUpperCase();
+      if(!validEmail || !["KBZPay","WavePay"].includes(b.provider) || !/^[0-9A-Z-]{5,64}$/.test(ref) ||
+         !Number.isSafeInteger(b.amount) || b.amount<=0 || b.amount>100000000 || b.confirmed!==true)return fail("invalid");
+      const id=crypto.randomUUID();
+      const result=await sql("INSERT OR IGNORE INTO sales(id,email,provider,reference,amount,created) VALUES(?,?,?,?,?,?)",
+        id,email,b.provider,ref,b.amount,time).run();
+      return result.meta.changes ? response({id}) : fail("duplicate",409);
+    }
+    if(path==="admin/revoke"){
+      const result=await sql("UPDATE sales SET active=0 WHERE id=? AND active=1",String(b.id)).run();
+      return result.meta.changes ? response({ok:true}) : fail("missing",404);
+    }
+    if(path==="admin/list"){
+      const offset=Math.max(0,parseInt(b.offset)||0);
+      const rows=await sql("SELECT * FROM sales WHERE (?='' OR email=? OR reference=?) ORDER BY created DESC,id LIMIT 100 OFFSET ?",email,email,email.toUpperCase(),offset).all();
+      const totals=await db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(amount),0) AS total, COALESCE(SUM(CASE WHEN date(created,'unixepoch','+390 minutes')=date('now','+390 minutes') THEN amount ELSE 0 END),0) AS today FROM sales WHERE active=1").first();
+      const play=await db.prepare("SELECT COUNT(*) AS count FROM purchases WHERE active=1").first();
+      return response({rows:rows.results,totals,play});
+    }
+    return fail("missing",404);
+  }
+  const active=(address:string)=>sql("SELECT 1 FROM sales WHERE email=? AND active=1 LIMIT 1",address).first();
+  const installation=String(b.installation||"");
+  if(path==="otp" || path==="login" || path==="erase"){
+    if(!validEmail || !e.OTP_SECRET || e.OTP_SECRET.length<32)return fail("invalid");
+    const purpose=path==="erase" || (path==="otp" && b.erase===true) ? "erase":"login";
+    const hash=(code:string)=>digest(JSON.stringify([e.OTP_SECRET,email,purpose,code]));
+    if(path==="otp"){
+      if(!await limit("mail:"+email,3,900) || !await limit("send:"+ip,8,900))return fail("slow",429);
+      const account=await sql("SELECT 1 FROM sales WHERE email=? LIMIT 1",email).first();
+      if(account){
+        const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
+        await sql("INSERT OR REPLACE INTO challenges VALUES(?,?,?,0)",email,await hash(code),time+600).run();
+        const sent=await fetch("https://api.resend.com/emails",{method:"POST",headers:{
+          Authorization:"Bearer "+e.RESEND_KEY,"Content-Type":"application/json"
+        },body:JSON.stringify({from:e.MAIL_FROM,to:[email],subject:"Ka Gyi • "+purpose,
+          text:"Ka Gyi "+purpose+" code: "+code+". Valid for 10 minutes. Never share this code."})});
+        if(!sent.ok)console.error("Mail delivery failed",sent.status);
+      }
+      return response({ok:true});
+    }
+    if(!/^\d{6}$/.test(b.code))return fail("code");
+    const attempt=await sql("UPDATE challenges SET tries=tries+1 WHERE email=? AND expires>? AND tries<5 RETURNING digest",email,time).first<{digest:string}>();
+    if(!attempt || !same(attempt.digest,await hash(String(b.code))))return fail("code",403);
+    const used=await sql("DELETE FROM challenges WHERE email=? AND digest=?",email,attempt.digest).run();
+    if(!used.meta.changes)return fail("code",403);
+    if(path==="erase"){
+      await db.batch([sql("DELETE FROM sessions WHERE email=?",email),sql("UPDATE sales SET email=NULL,active=0 WHERE email=?",email)]);
+      return response({ok:true});
+    }
+  }
+  if(!/^[A-Za-z0-9_-]{22,80}$/.test(installation))return fail("device");
+  const grant=(source:string)=>receipt(source,installation,e.SIGNING_KEY);
+  if(path==="login"){
+    if(!await active(email))return response({state:"revoked"});
+    const token=base64(crypto.getRandomValues(new Uint8Array(32)).buffer);
+    const signed=await grant("parent");
+    await sql("INSERT INTO sessions VALUES(?,?,?,?)",await digest(token),email,installation,time+86400*180).run();
+    return response({token,receipt:signed,state:"active"});
+  }
+  if(path==="refresh" || path==="logout"){
+    const id=await digest(String(b.token));
+    if(path==="logout"){
+      await sql("DELETE FROM sessions WHERE digest=?",id).run();
+      return response({ok:true});
+    }
+    const session=await sql("SELECT email,expires FROM sessions WHERE digest=? AND installation=?",id,installation).first<{email:string,expires:number}>();
+    if(!session || !await active(session.email))return response({state:"revoked"});
+    if(session.expires<time)return response({state:"expired"});
+    await sql("UPDATE sessions SET expires=? WHERE digest=?",time+86400*180,id).run();
+    return response({state:"active",receipt:await grant("parent")});
+  }
+  if(path==="play"){
+    const token=String(b.token);
+    const id=await digest(token);
+    const signed=await grant("play");
+    const state=await verifyPlay(token,e.PLAY_CREDENTIALS,async(order,valid)=>{
+      await sql("INSERT OR REPLACE INTO purchases VALUES(?,?,?,?)",id,order,time,valid?1:0).run();
+    });
+    return response({state,receipt:state==="active"?signed:undefined});
+  }
+  return fail("missing",404);
+}
+export default {
+  async fetch(req:Request,e:Env) {
+    const path=new URL(req.url).pathname;
+    if(!path.startsWith("/api/"))return e.ASSETS.fetch(req);
+    try {return await api(req,e,path.slice(5))}
+    catch {return response({error:"unavailable"},503)}
+  },
+  async scheduled(_:unknown,e:Env){
+    await e.DB.batch(["limits","challenges","sessions"].map(table=>e.DB.prepare("DELETE FROM "+table+" WHERE expires<unixepoch()")));
+  }
+};
