@@ -19,6 +19,8 @@ class Access extends ChangeNotifier {
   bool get premium => _trial || _grants.isNotEmpty;
   bool get parent => _grants.contains('parent');
   bool get play => _grants.contains('play');
+  List<Map<String,dynamic>> devices=const [];
+  bool needsLogin=false;
   final _grants = <String>{};
   String installation = '', message = '', price = '';
   final _tokens = <String,String>{};
@@ -80,12 +82,14 @@ class Access extends ChangeNotifier {
 
   Future<void> _clear(String id) async {
     await _save(id,'');
+    if(id=='parent'){devices=const [];}
     _tokens.remove(id);
     _grants.remove(id);
   }
 
   Future<void> _accept(String id,String token,Map<String,dynamic> result) async {
     if(result['state']=='revoked' || result['state']=='expired'){
+      if(id=='parent'){needsLogin=true;}
       await _clear(id);
       throw PlatformException(code:result['state']);
     }
@@ -95,6 +99,7 @@ class Access extends ChangeNotifier {
     await _save(id,jsonEncode({'receipt':signed,'token':token}));
     _tokens[id]=token;
     _grants.add(id);
+    if(id=='parent'){needsLogin=false;}
     message='active';
   }
 
@@ -137,7 +142,7 @@ class Access extends ChangeNotifier {
     }finally{message='';busy=false;notifyListeners();}
   }
 
-  Future<void> perform(String action,{String email='',String code='',bool erase=false}) async {
+  Future<void> perform(String action,{String email='',String code='',bool erase=false,String device=''}) async {
     if(busy)return;
     busy=true;
     message='';
@@ -154,16 +159,31 @@ class Access extends ChangeNotifier {
         case 'login':
           final data=await _request('login',{'email':email,'code':code});
           await _accept('parent',data['token']??'',data);
+        case 'devices':
+        case 'remove':
+          final session=_tokens['parent'];
+          if(session==null){throw PlatformException(code:'expired');}
+          devices=const [];
+          final result=await _request(action,{'token':session,if(action=='remove')'device':device});
+          if(result['state']=='expired' || result['state']=='revoked'){
+            needsLogin=true;
+            await _clear('parent');
+            throw PlatformException(code:result['state']);
+          }
+          devices=List<Map<String,dynamic>>.from(result['devices']);
+          if(action=='remove'){message='removed';}
         case 'logout':
           final token=_tokens['parent'];
           await _clear('parent');
           if(token!=null){
             try{await _request('logout',{'token':token});}catch(_){}
           }
+          needsLogin=false;
           message='signedOut';
         case 'erase':
           await _request('erase',{'email':email,'code':code});
           await _clear('parent');
+          needsLogin=false;
           message='deleted';
       }
     } on PlatformException catch(e){

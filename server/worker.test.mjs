@@ -6,6 +6,9 @@ import {generateKeyPairSync,verify} from 'node:crypto';
 import worker,{totp} from './worker.ts';
 const db=new DatabaseSync(':memory:');
 db.exec(readFileSync(new URL('./migrations/0001.sql',import.meta.url),'utf8'));
+db.exec(readFileSync(new URL('./migrations/0002_security.sql',import.meta.url),'utf8'));
+let clock=1800000029,session='',ackFails=false;
+Date.now=()=>clock*1000;
 function prepare(query){
  const s=db.prepare(query);
  let args=[];
@@ -19,30 +22,51 @@ let code,state=0,ack=0;
 globalThis.fetch=async(url,opts)=>{
  if(url.includes("resend.com")){code=JSON.parse(opts.body).text.match(/\d{6}/)[0];return Response.json({})}
  if(url.includes('oauth2.'))return Response.json({access_token:'test'});
- if(url.endsWith(':acknowledge')){ack++;return Response.json({})}
+ if(url.endsWith(':acknowledge')){ack++;return Response.json({},{status:ackFails?503:200})}
  if(!url.includes('androidpublisher'))throw Error();
  return Response.json({purchaseState:state,orderId:'123',acknowledgementState:0,consumptionState:0});
 };
 async function call(path,body={},status=200,auth=true){
- const req=new Request("https://local/api/"+path,{method:"POST",headers:{"content-type":"application/json",Authorization:"Bearer "+env.ADMIN_KEY,"X-Code":auth?await totp(env.ADMIN_TOTP,Date.now()/1000):"bad"},body:JSON.stringify({email,installation,...body})});
+ const req=new Request("https://local/api/"+path,{method:"POST",headers:{"content-type":"application/json",Authorization:"Bearer "+(path==="admin/login"?env.ADMIN_KEY:auth?session:""),"X-Code":body.otp||""},body:JSON.stringify({email,installation,...body})});
  const r=await worker.fetch(req,env); const v=await r.json();
  assert.equal(r.status,status,path+" "+JSON.stringify(v));return v;
 }
+async function login(offset=0,status=200){
+ const v=await call("admin/login",{otp:await totp(env.ADMIN_TOTP,clock+offset)},status);
+ if(v.token)session=v.token;
+}
+test("single-use TOTP, clock drift, logout and 15 minute absolute expiry",async()=>{
+ await login(-60,403);
+ await login(60,403);
+ await login(30);
+ await login(30,403);
+ await call("admin/logout");
+ await call("admin/list",{},403);
+ await login(30,403);
+ clock+=300;
+ await login(-30);
+ clock+=899;
+ await call("admin/list");
+ clock++;
+ await call("admin/list",{},403);
+});
 test('Admin MFA, duplicate sales, OTP replay, device binding, revoke, delete',async()=>{
+ await login();
  const data={provider:"WavePay",amount:9900,reference:"abcde",confirmed:true};
  await call("admin/sale",data,403,false);
  await call("admin/sale",{...data,confirmed:false},400);
  const sale=await call("admin/sale",data);
+ clock+=1;
  await call("admin/sale",data,409);
  assert.equal((await call("admin/list")).totals.total,9900);
  await call("otp");
  await call("erase",{code},403);
- const login=await call("login",{code});
+ const parentLogin=await call("login",{code});
  await call("login",{code},403);
- const [body,sig]=login.receipt.split(".");
+ const [body,sig]=parentLogin.receipt.split(".");
  assert.ok(verify("SHA256",Buffer.from(body),publicKey,Buffer.from(sig,"base64url")));
  assert.equal(JSON.parse(Buffer.from(body,'base64url')).installation,installation);
- const token=login.token;
+ const token=parentLogin.token;
  assert.equal((await call("refresh",{token})).state,"active");
  assert.equal((await call("refresh",{token,installation:"x".repeat(32)})).state,"revoked");
  await call("admin/revoke",{id:sale.id});
@@ -58,4 +82,80 @@ test("Pending, verified, refunded Play order",async()=>{
  state=0;assert.ok((await call('play',order)).receipt);assert.equal(ack,1);
  state=1;assert.equal((await call('play',order)).state,'revoked');
  assert.equal(db.prepare("select count(*) n from purchases").get().n,1);
+});
+test("ack failure never activates and pending does not require receipt signing",async()=>{
+ const order={token:"x".repeat(40)};
+ const key=env.SIGNING_KEY;
+ try{
+   env.SIGNING_KEY="not a key";state=2;
+   assert.deepEqual(await call("play",order),{state:"pending"});
+   state=1;
+   assert.deepEqual(await call("play",order),{state:"revoked"});
+ }finally{env.SIGNING_KEY=key}
+ state=0;ackFails=true;
+ await call("play",order,503);
+ assert.equal(db.prepare("select count(*) n from purchases where active=1").get().n,0);
+ ackFails=false;
+ assert.ok((await call("play",order)).receipt);
+ assert.equal(db.prepare("select count(*) n from purchases where active=1").get().n,1);
+});
+test("atomic quota, same-install rotation, removal, recovery and admin reset",async()=>{
+ clock+=1800;await login();
+ const sale=await call("admin/sale",{provider:'KBZPay',amount:4900,reference:'1234567',confirmed:true});
+ async function sign(device,status=200){
+   await call("otp");
+   return call("login",{code,installation:device},status);
+ }
+ const first=await sign(installation);
+ const second=await sign(installation);
+ assert.equal((await call("refresh",{token:first.token})).state,"revoked");
+ const other=await sign("b".repeat(32));
+ clock+=901;await login();
+ await sign("c".repeat(32));
+ await sign("z".repeat(32),409);
+ const token=second.token;
+ const list=await call("devices",{token});
+ assert.equal(list.devices.length,3);
+ assert.equal(list.devices[0].current,1);
+ await call("remove",{token,device:list.devices[0].id},404);
+ const removed=await call("remove",{token,device:list.devices.find(d=>d.label==="bbbbbb").id});
+ assert.equal(removed.devices.length,2);
+ assert.equal((await call("refresh",{token:other.token,installation:"b".repeat(32)})).state,"revoked");
+ await sign("z".repeat(32));
+ assert.equal((await call("admin/reset",{id:sale.id})).removed,3);
+ assert.equal((await call("refresh",{token})).state,"revoked");
+ clock+=901;
+ const fresh=await sign(installation);
+ clock+=86400*180;
+ assert.equal((await call("refresh",{token:fresh.token})).state,"expired");
+ assert.equal((await sign(installation)).state,"active");
+});
+test("rate limits repeated admin login attempts",async()=>{
+ clock+=900;
+ for(let i=0;i<5;i++)await call("admin/login",{otp:"bad"},403);
+ await login(0,429);
+});
+
+test("concurrent admin logins and duplicate sales admit exactly one writer",async()=>{
+ clock+=900;
+ const otp=await totp(env.ADMIN_TOTP,clock);
+ const post=async(path,data,key)=>worker.fetch(new Request('https://local/api/admin/'+path,{
+   method:'POST',headers:{'Content-Type':'application/json','X-Code':otp,Authorization:'Bearer '+key},body:JSON.stringify(data)
+ }),env);
+ const replies=await Promise.all([post('login',{},env.ADMIN_KEY),post('login',{},env.ADMIN_KEY)]);
+ assert.deepEqual(replies.map(r=>r.status).sort(),[200,403]);
+ const {token}=await replies.find(r=>r.ok).json();
+ const sale={provider:'WavePay',email,reference:'DOUBLE-123',amount:9900,confirmed:true};
+ const sales=await Promise.all([post('sale',sale,token),post('sale',sale,token)]);
+ assert.deepEqual(sales.map(r=>r.status).sort(),[200,409]);
+});
+test("migration keeps three most recent distinct installations from legacy sessions",()=>{
+ const old=new DatabaseSync(':memory:');
+ old.exec(readFileSync(new URL('./migrations/0001.sql',import.meta.url),'utf8'));
+ for(const [i,id] of ['a','b','c','d','d'].entries()){
+   old.prepare('insert into sessions values(?,?,?,?)').run(String(i),email,id,100+i);
+ }
+ old.exec(readFileSync(new URL('./migrations/0002_security.sql',import.meta.url),'utf8'));
+ assert.deepEqual(old.prepare('select digest from sessions order by digest').all().map(r=>r.digest),['1','2','4']);
+ old.close();
 });

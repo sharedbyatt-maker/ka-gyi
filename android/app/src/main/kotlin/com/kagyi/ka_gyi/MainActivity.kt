@@ -78,7 +78,7 @@ class MainActivity : FlutterActivity() {
                     "get" -> reply.success(vault.read(str("id")))
                     "put" -> reply.success(vault.put(str("id"), str("value")).let { true })
                     "check" -> reply.success(vault.verify(str("value"), str("key"), str("id"), str("installation")))
-                    "preview" -> reply.success(packageName.endsWith(".premiumpreview"))
+                    "preview" -> reply.success(packageName.endsWith(".stabilitypreview"))
                     "price", "buy", "restore" -> {
                         val billing = store ?: Store(this).also { store = it }
                         billing.run(call.method, reply)

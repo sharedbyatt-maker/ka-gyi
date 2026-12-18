@@ -47,9 +47,37 @@ async function api(req:Request, e:Env, path:string){
   const email=String(b.email||"").trim().toLowerCase();
   const validEmail=email.length<=254 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email);
   if(path.startsWith("admin/")){
-    if(!e.ADMIN_KEY || e.ADMIN_KEY.length<32 || !/^[A-Z2-7]{32}$/.test(e.ADMIN_TOTP||"") ||
-      !same(req.headers.get("Authorization")||"","Bearer "+e.ADMIN_KEY) ||
-      !same(req.headers.get("X-Code")||"",await totp(e.ADMIN_TOTP,time))) return fail("denied",403);
+    if(!e.ADMIN_KEY || e.ADMIN_KEY.length<32 || !/^[A-Z2-7]{32}$/.test(e.ADMIN_TOTP||""))return fail("denied",403);
+    const authorization=req.headers.get("Authorization")||"";
+    // Rotating either admin credential also invalidates existing sessions.
+    const fingerprint=(token:string)=>digest(JSON.stringify([e.ADMIN_KEY,e.ADMIN_TOTP,token]));
+    if(path==="admin/login"){
+      if(!await limit("admin-login:"+ip,5,300))return fail("slow",429);
+      const code=req.headers.get("X-Code")||"";
+      if(!same(authorization,"Bearer "+e.ADMIN_KEY) || !/^\d{6}$/.test(code))return fail("denied",403);
+      if(!await limit("admin-otp",12,300))return fail("slow",429);
+      const steps=[time,time-30,time+30];
+      const codes=await Promise.all(steps.map(t=>totp(e.ADMIN_TOTP,t)));
+      const index=codes.findIndex(c=>same(code,c));
+      if(index<0)return fail("denied",403);
+      const token=base64(crypto.getRandomValues(new Uint8Array(32)).buffer);
+      // Only one request can consume this time step, even across isolates.
+      const saved=await sql("INSERT OR IGNORE INTO admin_sessions VALUES(?,?,?)",
+        Math.floor(steps[index]/30),await fingerprint(token),time+900).run();
+      return saved.meta.changes ? response({token,ttl:900}) : fail("used",403);
+    }
+    if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(authorization))return fail("denied",403);
+    const sessionKey=await fingerprint(authorization.slice(7));
+    if(!await sql("SELECT 1 FROM admin_sessions WHERE digest=? AND expires>?",sessionKey,time).first())return fail("denied",403);
+    if(path==="admin/logout"){
+      // Keep the consumed step until expiry to block OTP reuse.
+      await sql("UPDATE admin_sessions SET digest=? WHERE digest=?",crypto.randomUUID(),sessionKey).run();
+      return response({ok:true});
+    }
+    if(path==="admin/reset"){
+      const result=await sql("DELETE FROM sessions WHERE email=(SELECT email FROM sales WHERE id=? AND active=1)",String(b.id)).run();
+      return response({removed:result.meta.changes});
+    }
     if(path==="admin/sale"){
       const ref=String(b.reference||"").trim().toUpperCase();
       if(!validEmail || !["KBZPay","WavePay"].includes(b.provider) || !/^[0-9A-Z-]{5,64}$/.test(ref) ||
@@ -108,29 +136,49 @@ async function api(req:Request, e:Env, path:string){
     if(!await active(email))return response({state:"revoked"});
     const token=base64(crypto.getRandomValues(new Uint8Array(32)).buffer);
     const signed=await grant("parent");
-    await sql("INSERT INTO sessions VALUES(?,?,?,?)",await digest(token),email,installation,time+86400*180).run();
+    // Count and reserve within one SQLite statement. A repeat login rotates the token.
+    const saved=await sql(`INSERT INTO sessions(digest,email,installation,expires,device_id)
+      SELECT ?,?,?,?,lower(hex(randomblob(16))) WHERE EXISTS(SELECT 1 FROM sales WHERE email=? AND active=1)
+      AND (SELECT count(*) FROM sessions WHERE email=? AND expires>? AND installation<>?) < 3
+      ON CONFLICT(email,installation) DO UPDATE SET digest=excluded.digest,expires=excluded.expires,device_id=excluded.device_id`,
+      await digest(token),email,installation,time+86400*180,email,email,time,installation).run();
+    if(!saved.meta.changes)return fail("deviceLimit",409);
     return response({token,receipt:signed,state:"active"});
   }
-  if(path==="refresh" || path==="logout"){
+  if(["refresh","logout","devices","remove"].includes(path)){
     const id=await digest(String(b.token));
     if(path==="logout"){
-      await sql("DELETE FROM sessions WHERE digest=?",id).run();
+      await sql("DELETE FROM sessions WHERE digest=? AND installation=?",id,installation).run();
       return response({ok:true});
     }
     const session=await sql("SELECT email,expires FROM sessions WHERE digest=? AND installation=?",id,installation).first<{email:string,expires:number}>();
     if(!session || !await active(session.email))return response({state:"revoked"});
-    if(session.expires<time)return response({state:"expired"});
-    await sql("UPDATE sessions SET expires=? WHERE digest=?",time+86400*180,id).run();
-    return response({state:"active",receipt:await grant("parent")});
+    if(session.expires<=time)return response({state:"expired"});
+    if(path==="refresh"){
+      const renewed=await sql("UPDATE sessions SET expires=? WHERE digest=? AND expires>?",time+86400*180,id,time).run();
+      if(!renewed.meta.changes)return response({state:"revoked"});
+      return response({state:"active",receipt:await grant("parent")});
+    }
+    if(path==="remove"){
+      if(!/^[a-f0-9]{32}$/.test(b.device))return fail("device");
+      const removed=await sql(`DELETE FROM sessions WHERE device_id=?
+        AND installation<>? AND email=(SELECT email FROM sessions WHERE digest=? AND expires>?)`,
+        b.device,installation,id,time).run();
+      if(!removed.meta.changes)return fail("missing",404);
+    }
+    const list=await sql(`SELECT device_id AS id,substr(installation,-6) AS label,
+      installation=? AS current,expires-15552000 AS lastSeen FROM sessions
+      WHERE email=? AND expires>? ORDER BY current DESC,expires DESC`,installation,session.email,time).all();
+    return response({state:"active",devices:list.results});
   }
   if(path==="play"){
     const token=String(b.token);
     const id=await digest(token);
-    const signed=await grant("play");
+
     const state=await verifyPlay(token,e.PLAY_CREDENTIALS,async(order,valid)=>{
       await sql("INSERT OR REPLACE INTO purchases VALUES(?,?,?,?)",id,order,time,valid?1:0).run();
     });
-    return response({state,receipt:state==="active"?signed:undefined});
+    return response({state,receipt:state==="active"?await grant("play"):undefined});
   }
   return fail("missing",404);
 }
@@ -142,6 +190,6 @@ export default {
     catch {return response({error:"unavailable"},503)}
   },
   async scheduled(_:unknown,e:Env){
-    await e.DB.batch(["limits","challenges","sessions"].map(table=>e.DB.prepare("DELETE FROM "+table+" WHERE expires<unixepoch()")));
+    await e.DB.batch(["limits","challenges","sessions","admin_sessions"].map(table=>e.DB.prepare("DELETE FROM "+table+" WHERE expires<unixepoch()")));
   }
 };
