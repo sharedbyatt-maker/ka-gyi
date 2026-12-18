@@ -196,14 +196,12 @@ export default {
     if(path==="/api/health" && req.method==="GET"){
       try{
         await e.DB.prepare("SELECT sessions.device_id FROM sessions,admin_sessions,sales,purchases,challenges,limits,audit LIMIT 0").all();
-        return response({service:"ka-gyi",schema:2,ok:true});
+        if(!await e.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='prune_expired'").first())return response({ok:false},503);
+        return response({service:"ka-gyi",schema:3,ok:true});
       }catch{return response({ok:false},503)}
     }
     if(!path.startsWith("/api/"))return e.ASSETS.fetch(req);
     try {return await api(req,e,path.slice(5))}
     catch {return response({error:"unavailable"},503)}
   },
-  async scheduled(_:unknown,e:Env){
-    await e.DB.batch(["limits","challenges","sessions","admin_sessions"].map(table=>e.DB.prepare("DELETE FROM "+table+" WHERE expires<unixepoch()")));
-  }
 };
