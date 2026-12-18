@@ -33,6 +33,26 @@ with sync_playwright() as p:
   shot('login')
   page.fill('#key','mock');page.fill('#mfa','234567');page.click('#signin');page.wait_for_selector('#sales')
   shot('main')
+  # Hold a refresh indefinitely. Navigation and the editor must work offline.
+  pending=[]
+  page.route('**/api/admin/list',lambda route:pending.append(route))
+  with page.expect_request('**/api/admin/list'):
+   page.click('#refresh')
+  assert page.locator('#refresh').get_attribute('aria-busy')=='true'
+  page.evaluate("""() => {
+    for (const target of ['payments','setup','overview','payments']) {
+      document.querySelector('[data-page="'+target+'"]').click();
+      if (document.querySelector('nav [aria-current=page]').dataset.page!==target)
+        throw Error('Navigation waited for the network');
+    }
+    document.querySelector('#add').click();
+    if (!document.querySelector('#editor').open) throw Error('Editor blocked');
+  }""")
+  page.click('#close')
+  assert len(pending)==1
+  pending[0].abort()
+  page.unroute('**/api/admin/list')
+  page.click('nav [data-page=overview]')
   page.click('#all');page.wait_for_selector('#search');shot('pay')
   page.fill('#filter','unknown');page.press('#filter','Enter');page.wait_for_selector('#empty');page.click('#clear')
   page.click('nav [data-page=setup]');page.wait_for_selector('#services')

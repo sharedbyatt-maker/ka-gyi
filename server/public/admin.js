@@ -17,7 +17,17 @@ function icon(name){
 document.querySelectorAll('[data-icon]').forEach(i=>i.replaceWith(icon(i.dataset.icon)));
 let offset=0,rows=[],busy=false,session="",timer,expires=0,toast,page="overview",query={};
 const money=n=>Number(n).toLocaleString("en-US");
-const when=(date,options)=>new Date(date).toLocaleString("en-GB",{timeZone:"Asia/Yangon",...options});
+let snapshot=null,latest=null,loadedAt=0,readId=0,reading=null;
+const formats=new Map();
+function when(date,options){
+ const key=JSON.stringify(options);
+ if(!formats.has(key))formats.set(key,new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Yangon",...options}));
+ return formats.get(key).format(date);
+}
+function stopRead(){
+ readId++;reading?.abort();reading=null;
+ el("refresh").removeAttribute("aria-busy");
+}
 const dayLabel=date=>when(date,{day:"numeric",month:"short"});
 const hhmm=date=>when(date,{hour:"2-digit",minute:"2-digit"});
 function message(text){
@@ -27,6 +37,7 @@ function message(text){
  if(text)toast=setTimeout(()=>el("msg").textContent="",6500);
 }
 function lock(){
+ stopRead();snapshot=latest=null;loadedAt=0;
  session="";clearInterval(timer);rows=[];offset=0;query={};page="overview";
  el("editor").close();el("sales").hidden=true;el("login").hidden=false;
  for(const id of ["auth","search","create"])el(id).reset();
@@ -35,14 +46,15 @@ function lock(){
  el("add").disabled=el("activate").disabled=true;canApprove=false;existing=null;
  message("");
 }
-async function request(path,data){
+async function request(path,data,signal){
  const headers={"Content-Type":"application/json",Authorization:"Bearer "+session};
  if(path==="login"){
    headers.Authorization="Bearer "+el("key").value;
    headers["X-Code"]=el("mfa").value;
  }
- const res=await fetch("/api/admin/"+path,{method:"POST",headers,body:JSON.stringify(data)});
+ const res=await fetch("/api/admin/"+path,{method:"POST",headers,signal,body:JSON.stringify(data)});
  const result=await res.json();
+ if(signal?.aborted)throw Error("Cancelled");
  if(!res.ok){
    if(res.status===403 && path!=="login")lock();
    throw Error(({denied:"Sign in with the current code",used:"Code already used. Wait for a new code.",
@@ -52,11 +64,14 @@ async function request(path,data){
  return result;
 }
 async function run(fn){
- if(busy)return;
- busy=true;message("");document.body.setAttribute("aria-busy","true");
+ if(busy){message("Saving…");return}
+ stopRead();busy=true;message("");document.body.setAttribute("aria-busy","true");
+ el("activate").disabled=el("add").disabled=el("signin").disabled=true;
+ if(el("editor").open)el("formMessage").textContent="Saving…";
+ else if(session)message("Saving…");
  try{const result=await fn();if(result)message(result)}
  catch(e){message(e.message)}
- finally{busy=false;document.body.removeAttribute("aria-busy")}
+ finally{busy=false;el("signin").disabled=false;el("activate").disabled=el("add").disabled=!canApprove;document.body.removeAttribute("aria-busy")}
 }
 async function update(path,data,success){
  let result;
@@ -67,7 +82,12 @@ async function update(path,data,success){
  }
  if(path==="sale"||path==="approve"){el("editor").close();el("create").reset();el("search").reset()}
  const text=success+(result.removed===undefined?"":" "+result.removed);
- try{if(path==="sale")await list("payments",0,{});else await list();return text}
+ loadedAt=0;
+ try{
+  if(path==="sale")page="payments";
+  await list(page,0,{},true);
+  return text;
+ }
  catch{return text+". Refresh failed. Do not submit again."}
 }
 function cell(tag,text,cls=""){const c=document.createElement(tag);c.textContent=text;c.className=cls;return c}
@@ -100,7 +120,7 @@ function renderOverview(v){
 let canApprove=false,existing=null;
 function config(cfg){
  canApprove=cfg.sales;
- el("add").disabled=el("activate").disabled=!cfg.sales;
+ el("add").disabled=el("activate").disabled=busy||!cfg.sales;
  el("notice").hidden=cfg.sales||page==="setup";
  el("configuration").textContent="Sales paused · Device approvals disabled.";
  const services=[["Manual sales",cfg.sales,"Enabled","Paused"],["Device approval",cfg.sales,"Enabled","Paused"],["Receipt signing",cfg.signing],["Google Play",cfg.play]];
@@ -131,8 +151,28 @@ function renderRow(s,i){
  }
  tr.append(...cells);return tr;
 }
-async function list(target=page,start=offset,filters=query){
- const v=await request("list",{...filters,offset:start});
+async function list(target=page,start=offset,filters=query,afterWrite=false){
+ stopRead();
+ const id=readId, draft=["filter","method","status"].map(k=>el(k).value);
+ reading=new AbortController();
+ el("refresh").setAttribute("aria-busy","true");
+ try{
+  const v=await request("list",{...filters,offset:start},reading.signal);
+  if(id!==readId)return;
+  latest=v;
+  if(!start&&!filters.email&&!filters.provider&&!filters.status){
+   snapshot=v;loadedAt=Date.now();
+  }
+  const inputs=["filter","method","status"].map(k=>el(k).value);
+  show(afterWrite?page:target,start,filters,v);
+  if(!afterWrite && inputs.some((x,i)=>x!==draft[i])){
+   ["filter","method","status"].forEach((k,i)=>el(k).value=inputs[i]);
+  }
+  return true;
+ }catch(err){if(id===readId)throw err}
+ finally{if(id===readId)stopRead()}
+}
+function show(target,start,filters,v){
  const overview=target==="overview",payments=target==="payments";
  page=target;offset=start;query=filters;
  document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
@@ -142,7 +182,9 @@ async function list(target=page,start=offset,filters=query){
  el("all").hidden=!overview;el("ledgerTitle").textContent=overview?"Recent payments":"Transactions";
  for(const id of ["csv","search","pager"])el(id).hidden=!payments;
  el("filter").value=query.email||"";el("method").value=query.provider||"";el("status").value=query.status||"";
- config(v.configuration);renderOverview(v);
+ config(latest.configuration);
+ if(overview)renderOverview(latest);
+ if(page==="setup")return;
  rows=v.rows.map(s=>[new Date(s.created*1000).toISOString(),s.email||"Deleted",s.provider,s.reference,s.amount,s.active?"Active":"Revoked"]);
  document.querySelector("tbody").replaceChildren(...v.rows.slice(0,overview?5:100).map(renderRow));
  el("empty").hidden=!!rows.length;el("empty").querySelector("h3").textContent=payments?"No matching payments":"No payments yet";
@@ -151,10 +193,23 @@ async function list(target=page,start=offset,filters=query){
  el("prev").disabled=!offset;el("next").disabled=!v.more;el("csv").disabled=!rows.length;
  el("updated").textContent="Updated "+hhmm(v.now*1000)+" MMT";
 }
-function navigate(target){run(async()=>{await list(target,0,{});window.scrollTo(0,0)})}
+async function refresh(start=offset,filters=query,explicit=false){
+ if(busy){message("Saving…");return}
+ message("");
+ try{
+  if(await list(page,start,filters) && explicit)message("Sales refreshed");
+ }catch(e){message(e.message)}
+}
+function navigate(target){
+ if(!session||!snapshot)return;
+ if(!busy)stopRead();
+ show(target,0,{},snapshot);
+ window.scrollTo(0,0);
+ if(!busy && Date.now()-loadedAt>30000)refresh();
+}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>navigate(b.dataset.page));
 el("all").onclick=()=>navigate("payments");el("review").onclick=()=>navigate("setup");
-el("refresh").onclick=()=>run(async()=>{await list();return "Sales refreshed"});
+el("refresh").onclick=()=>refresh(offset,query,true);
 function tick(){
  const left=Math.ceil((expires-Date.now())/1000);
  if(left<=0){lock();message("Session ended");return}
@@ -173,10 +228,11 @@ el("auth").onsubmit=e=>{
 el("exit").onclick=()=>{if(session)request("logout",{}).catch(()=>{});lock();message("Signed out locally")};
 window.addEventListener("pagehide",lock);
 document.addEventListener("visibilitychange",()=>{if(session)tick()});
-el("next").onclick=()=>run(()=>list(page,offset+100));
-el("prev").onclick=()=>run(()=>list(page,Math.max(0,offset-100)));
+el("next").onclick=()=>refresh(offset+100);
+el("prev").onclick=()=>refresh(Math.max(0,offset-100));
 function openEditor(s){
  if(busy||!canApprove)return;
+ stopRead();
  existing=s;
  const form=el("create");form.reset();
  form.elements.email.readOnly=!!s;
@@ -199,7 +255,7 @@ el("create").onsubmit=e=>{
  }
  if(confirm("Activate "+data.deviceCode+" · "+data.email+" for "+money(data.amount)+" MMK via "+data.provider+" · "+data.reference+"?"))run(()=>update("sale",data,"Sale saved"));
 };
-el("search").onsubmit=e=>{e.preventDefault();run(()=>list("payments",0,{email:el("filter").value.trim(),provider:el("method").value,status:el("status").value}))};
+el("search").onsubmit=e=>{e.preventDefault();refresh(0,{email:el("filter").value.trim(),provider:el("method").value,status:el("status").value})};
 el("clear").onclick=()=>navigate("payments");
 el("csv").onclick=()=>{
  const csv=[["UTC","Parent","Method","Transaction","MMK","Status"],...rows].map(row=>row.map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(",")).join("\r\n");
