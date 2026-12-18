@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:flutter/services.dart' show Clipboard,ClipboardData;
 import 'package:flutter/material.dart';
 import '../../data/progress.dart';
 import '../../data/access.dart';
@@ -11,6 +13,10 @@ String feedback(Progress p) {
     'removed'=>t('စက်ဖြုတ်ပြီးပါပြီ','Device removed'),
     'deleted'=>t('အကောင့်ဖျက်ပြီးပါပြီ','Account deleted'),
     'signedOut'=>t('ထွက်ပြီးပါပြီ','Signed out'),
+    'waiting'=>t('အတည်ပြုချက် စောင့်နေပါသည်','Waiting for approval'),
+    'email'=>t('အီးမေးလ် အမှန်ထည့်ပါ','Enter a valid email'),
+    'pairExpired'=>t('စက်ကုဒ် သက်တမ်းကုန်ပြီ သို့မဟုတ် ပယ်ဖျက်ထားသည်','Device code expired or cancelled'),
+    'erasePending'=>t('ဖျက်ရန် တောင်းဆိုပြီးပါပြီ။ မူလဆက်သွယ်ခဲ့သည့်နေရာမှ ပိုင်ရှင်ဖြစ်ကြောင်း အတည်ပြုပါ။','Deletion requested. Verify ownership through your original contact.'),
     'sent'=>t('အကောင့်ရှိပါက အီးမေးလ်ထဲမှ ကုဒ်ကို ၁၀ မိနစ်အတွင်း ထည့်ပါ။','If registered, enter the code in your email within 10 minutes.'),
     'pending'=>t('ငွေပေးချေမှု စောင့်ဆိုင်းဆဲ','Payment pending. Restore once approved.'),
     'code'=>t('ကုဒ်မှားနေသည် သို့မဟုတ် သက်တမ်းကုန်ပြီ','Invalid or expired code'),
@@ -33,7 +39,16 @@ class _PremiumPanelState extends State<PremiumPanel>{
   void initState(){
     super.initState();
     if(!widget.p.access.premium)widget.p.access.loadPrice();
+    poll=Timer.periodic(const Duration(seconds:30),(_){
+      final a=widget.p.access;
+      if(a.waiting && WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed){
+        unawaited(a.perform('pair-status'));
+      }
+    });
   }
+  late final Timer poll;
+  @override
+  void dispose(){poll.cancel();super.dispose();}
   @override
   Widget build(BuildContext context){
     final p=widget.p,a=p.access,t=p.t;
@@ -58,20 +73,37 @@ class _PremiumPanelState extends State<PremiumPanel>{
       ]else if(!a.configured)Text(t('ဝန်ဆောင်မှု မချိတ်ဆက်ရသေးပါ','Service not configured'),style:title(15,amber))
       else ...[
         if(a.busy)const LinearProgressIndicator(color:amber),
-        if(!a.premium)FilledButton(onPressed:a.busy?null:()=>a.price.isEmpty?a.loadPrice():a.perform('buy'),
+        if(a.deviceTest)Text(t('စက်ချိတ်ဆက်မှု စမ်းသပ်ဗားရှင်း • ငွေမဖြတ်ပါ','Device test · No billing'),style:title(15,amber)),
+        if(!a.premium && !a.deviceTest)FilledButton(onPressed:a.busy?null:()=>a.price.isEmpty?a.loadPrice():a.perform('buy'),
           style:FilledButton.styleFrom(backgroundColor:amber,foregroundColor:ink),
           child:Text(a.price.isEmpty?t('ဈေးနှုန်း ကြည့်မယ်','Check price'): '${t("တစ်ကြိမ်ဝယ်မယ်","Buy once")} · ${a.price}')),
         Wrap(alignment:WrapAlignment.center,children:[
-          TextButton(onPressed:a.busy?null:()=>a.perform('restore'),child:Text(t('ဝယ်ထားမှု ပြန်ယူရန်','Restore purchase'),style:title(15,paper))),
+          if(!a.deviceTest)TextButton(onPressed:a.busy?null:()=>a.perform('restore'),child:Text(t('ဝယ်ထားမှု ပြန်ယူရန်','Restore purchase'),style:title(15,paper))),
           if(a.parent) TextButton.icon(
             icon:const Icon(Icons.devices_rounded,color:amber),
             onPressed:a.busy?null:()=>showDevices(context,p),
             label:Text(t('ချိတ်ထားသောစက်များ','My devices'),style:title(15,paper))),
-          TextButton(onPressed:a.busy?null:()=>a.parent?a.perform('logout'):account(context,p,false),
-            child:Text(a.parent?t('အကောင့်မှထွက်ရန်','Sign out'):t('မိဘအကောင့် ဝင်ရန်','Parent sign-in'),style:title(15,paper))),
-          TextButton(onPressed:a.busy?null:()=>account(context,p,true),
-            child:Text(t('မိဘအကောင့်ဖျက်ရန်','Delete parent account'),style:title(14,paper))),
+          if(a.parent)...[
+            TextButton(onPressed:a.busy?null:()=>a.perform('logout'),child:Text(t('အကောင့်မှထွက်ရန်','Sign out'),style:title(15,paper))),
+            TextButton(onPressed:a.busy?null:()=>requestDeletion(context,p),child:Text(t('မိဘအကောင့်ဖျက်ရန်','Delete parent account'),style:title(14,paper))),
+          ],
         ]),
+        if(!a.parent && !a.waiting)
+          OutlinedButton.icon(onPressed:a.busy?null:()=>account(context,p),icon:const Icon(Icons.phonelink_lock,color:amber),
+            label:Text(t('မိဘအကောင့်နှင့် စက်ချိတ်ရန်','Link a parent device'),style:title(15,paper))),
+        if(a.waiting)...[
+          Text(t('စက်ကုဒ် • အတည်ပြုချက်ရပြီးမှသာ အသုံးပြုနိုင်ပါမည်။','Device code · Approval required.'),style:title(14,paper)),
+          SelectableText(a.pairCode,style:title(24,amber),textAlign:TextAlign.center),
+          Text('${t("သက်တမ်းကုန်ချိန်","Expires")} ${a.pairExpiry.toString().substring(0,16)}',style:const TextStyle(color:paper)),
+          Wrap(alignment:WrapAlignment.center,children:[
+            TextButton(onPressed:()async{
+              await Clipboard.setData(ClipboardData(text:a.pairCode));
+              if(context.mounted) {ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(t('ကုဒ်ကူးပြီးပါပြီ','Code copied'))));}
+            },child:Text(t('ကုဒ်ကူးရန်','Copy code'),style:title(14,paper))),
+            TextButton(onPressed:a.busy?null:()=>a.perform('pair-status'),child:Text(t('ပြန်စစ်ရန်','Check status'),style:title(14,paper))),
+            TextButton(onPressed:a.busy?null:()=>a.perform('cancel-pair'),child:Text(t('ကုဒ်ပယ်ဖျက်ရန်','Cancel request'),style:title(14,paper))),
+          ]),
+        ],
         if(a.needsLogin && !a.parent) Text(t('မိဘအကောင့် ပြန်ဝင်ပြီး ဝယ်ထားမှုကို ပြန်စစ်ပါ။ မှတ်တမ်းများ မပျက်ပါ။','Sign back in to check access. Local progress is safe.'),style:title(15,amber)),
         if(feedback(p).isNotEmpty)Text(feedback(p),style:title(15,amber)),
       ]
@@ -109,28 +141,35 @@ Future<void> showDevices(BuildContext context,Progress p) async{
     )));
 }
 
-Future<void> account(BuildContext context,Progress p,bool erase) async{
-  String email='',code='';
+Future<void> account(BuildContext context,Progress p) async{
+  String email='';
   final a=p.access,t=p.t;
   a.message='';
   await showDialog<void>(context:context,builder:(ctx)=>ListenableBuilder(listenable:a,builder:(_,__)=>
-    AlertDialog(scrollable:true,title:Text(erase?t('အကောင့်ဖျက်ရန်','Delete account'):t('မိဘအကောင့်','Parent sign-in')),
+    AlertDialog(scrollable:true,title:Text(t('မိဘအကောင့်နှင့် ချိတ်ရန်','Link a parent device')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
-        Text(erase?t('အီးမေးလ်နှင့် အကောင့်အသုံးပြုခွင့် အပြီးဖျက်မည်။ အရောင်းမှတ်တမ်းသာ ကျန်မည်။','Permanently remove this email, sessions and parent access. Sales records remain. Play purchases are separate.'):
-          t('ရှိပြီးသား မိဘအကောင့်၏ အီးမေးလ်ကို ထည့်ပါ။','Use the email of an existing parent account.')),
+        Text(t('မိဘ၏ အီးမေးလ်ကိုသာ ထည့်ပါ။ စက်ကုဒ်သည် ၂၄ နာရီအထိ အသုံးပြုနိုင်ပါသည်။ မိသားစုတစ်စု စက် ၃ လုံးအထိ ချိတ်နိုင်ပါသည်။','Use only the parent email. Device codes last 24 hours. Up to three devices per family.')),
         TextField(keyboardType:TextInputType.emailAddress,onChanged:(v)=>email=v.trim(),decoration:const InputDecoration(labelText:'Email')),
-        TextButton(onPressed:a.busy?null:()=>a.perform('otp',email:email,erase:erase),child:Text(t('ကုဒ်ပို့ရန်','Send code'))),
-        TextField(onChanged:(v)=>code=v.trim(),keyboardType:TextInputType.number,maxLength:6,decoration:InputDecoration(labelText:t('ဂဏန်း ၆ လုံး','6-digit code'))),
         if(a.busy)const LinearProgressIndicator(),
         Text(feedback(p)),
       ]),
       actions:[
         TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('ပိတ်မယ်','Close'))),
         FilledButton(onPressed:a.busy?null:()async{
-          await a.perform(erase?'erase':'login',email:email,code:code);
-          if(ctx.mounted && ['active','deleted'].contains(a.message)){Navigator.pop(ctx);}
-        },child:Text(erase?t('အပြီးဖျက်မည်','Delete permanently'):t('ဝင်မယ်','Sign in')))
+          await a.perform('pair',email:email);
+          if(ctx.mounted && a.waiting){Navigator.pop(ctx);}
+        },child:Text(t('စက်ကုဒ်ယူရန်','Get device code')))
       ])));
+}
+
+Future<void> requestDeletion(BuildContext context,Progress p)async{
+ final t=p.t;
+ final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+  scrollable:true,title:Text(t('အကောင့်ဖျက်ရန် တောင်းဆိုမလား','Request account deletion?')),
+  content:Text(t('ပိုင်ရှင်အတည်ပြုပြီးလျှင် အီးမေးလ်နှင့် မိသားစုစက်အားလုံး၏ အသုံးပြုခွင့်ကို အပြီးဖျက်မည်။ အရောင်းမှတ်တမ်းနှင့် Play ဝယ်ယူမှု ကျန်ပါမည်။','After owner verification, remove the email and parent access on all devices. Accounting records and Play purchases remain.')),
+  actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('မလုပ်တော့ပါ','Cancel'))),
+  FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('တောင်းဆိုမယ်','Request deletion')))]));
+ if(ok==true && context.mounted) {await p.access.perform('request-erase');}
 }
 
 class FamilyPanel extends StatelessWidget{

@@ -9,6 +9,7 @@ db.exec(readFileSync(new URL('./migrations/0001.sql',import.meta.url),'utf8'));
 db.exec(readFileSync(new URL('./migrations/0002_security.sql',import.meta.url),'utf8'));
 let clock=1800000029,session='',ackFails=false;
 db.exec(readFileSync(new URL("./migrations/0003_expiry.sql",import.meta.url),"utf8"));
+db.exec(readFileSync(new URL("./migrations/0004_pairing.sql",import.meta.url),"utf8"));
 db.function("unixepoch",()=>clock);
 Date.now=()=>clock*1000;
 function prepare(query){
@@ -18,7 +19,7 @@ function prepare(query){
 }
 const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
 const pem=privateKey.export({format:"pem",type:"pkcs8"});
-const env={SALES_ENABLED:"true",RESEND_KEY:"mock",MAIL_FROM:"test@example.org",DB:{prepare,batch:statements=>statements.map(s=>s.run())},SIGNING_KEY:pem,ADMIN_KEY:'a'.repeat(35),ADMIN_TOTP:'B'.repeat(32),OTP_SECRET:'c'.repeat(40),PLAY_CREDENTIALS:JSON.stringify({private_key:pem,client_email:"test@example.org"})};
+const env={LEGACY_EMAIL_LOGIN:"true",SALES_ENABLED:"true",RESEND_KEY:"mock",MAIL_FROM:"test@example.org",DB:{prepare,batch:statements=>statements.map(s=>s.run())},SIGNING_KEY:pem,ADMIN_KEY:'a'.repeat(35),ADMIN_TOTP:'B'.repeat(32),OTP_SECRET:'c'.repeat(40),PLAY_CREDENTIALS:JSON.stringify({private_key:pem,client_email:"test@example.org"})};
 const email="test@example.org",installation='d'.repeat(32);
 let code,state=0,ack=0;
 globalThis.fetch=async(url,opts)=>{
@@ -194,7 +195,7 @@ test("D1 cleans bounded batches without cron and keeps active access", async()=>
  local.close();
  assert.doesNotMatch(readFileSync(new URL('./wrangler.toml',import.meta.url),'utf8'),/^\s*crons\s*=/m);
  const health=()=>worker.fetch(new Request('https://local/api/health'),env);
- assert.equal((await (await health()).json()).schema,3);
+ assert.equal((await (await health()).json()).schema,4);
  db.exec("DROP TRIGGER prune_expired");
  assert.equal((await health()).status,503);
 });
@@ -228,4 +229,51 @@ test("Brevo routes OTP and limits admin test mail to the configured sender",asyn
   assert.equal(db.prepare("SELECT 1 FROM challenges WHERE email='brevo@example.org'").get(),undefined);
   await call("admin/test-mail",{},502);
  }finally{globalThis.fetch=previous;delete env.BREVO_API_KEY;env.MAIL_FROM="test@example.org"}
+});
+test("manual sale requires admin, matching email, device secret and one-use code without mail",async()=>{
+ clock+=3600;await login();
+ delete env.LEGACY_EMAIL_LOGIN;delete env.RESEND_KEY;delete env.BREVO_API_KEY;
+ const email="manual@example.org";
+ await call("otp",{email},410);
+ const p=await call("pair",{email});
+ assert.match(p.code,/^KG-[A-F0-9]{4}-[A-F0-9]{4}$/);
+ assert.equal(p.key,publicKey.export({format:"der",type:"spki"}).toString("base64"));
+ const data={email,deviceCode:p.code,confirmed:true,amount:4200,provider:"KBZPay",reference:"M-202610"};
+ await call("admin/sale",data,403,false);
+ await call("admin/sale",{...data,email:"other@example.org"},409);
+ assert.equal((await call("pair-status",{token:p.token})).state,"waiting");
+ const sale=await call("admin/sale",data);
+ await call("admin/sale",data,409);
+ assert.equal((await call("pair-status",{token:p.token,installation:"z".repeat(32)})).state,"revoked");
+ assert.equal((await call("pair-status",{token:p.code})).state,"revoked");
+ const grant=await call("pair-status",{token:p.token});
+ assert.equal(grant.state,"active");
+ const [payload,sig]=grant.receipt.split(".");
+ assert(verify("RSA-SHA256",Buffer.from(payload),publicKey,Buffer.from(sig,"base64url")));
+ const approve=async(i,status=200)=>{
+  const mobile=await call("pair",{email,installation:String(i).repeat(32)});
+  return call("admin/approve",{email,deviceCode:mobile.code,id:sale.id,confirmed:true},status);
+ };
+ await approve(2);await approve(3);
+ assert.equal((await approve(4,409)).error,"deviceLimit");
+ assert.equal((await call("admin/list",{email})).rows[0].devices,3);
+ await call("request-erase",{token:p.token});
+ assert.equal(db.prepare("SELECT action FROM audit WHERE sale_id=? ORDER BY id DESC LIMIT 1").get(sale.id).action,"deletion-requested");
+ assert.equal((await call("refresh",{token:p.token})).state,"active");
+ await call("admin/erase",{id:sale.id,email,confirmed:true});
+ assert.equal((await call("refresh",{token:p.token})).state,"revoked");
+ assert.equal(db.prepare("SELECT email FROM sales WHERE id=?").get(sale.id).email,null);
+});
+test("expired or cancelled requests and duplicate transfers cannot activate",async()=>{
+ clock+=3600;await login();
+ const email="manual2@example.org";
+ const p=await call("pair",{email});
+ const data={email,deviceCode:p.code,confirmed:true,amount:4200,provider:"KBZPay",reference:"M-202610"};
+ assert.equal((await call("admin/sale",data,409)).error,"duplicate");
+ await call("cancel-pair",{token:p.token});
+ await call("admin/sale",{...data,reference:"M-202611"},409);
+ const q=await call("pair",{email});
+ clock+=86401;await login();
+ await call("admin/sale",{...data,deviceCode:q.code,reference:"M-202611"},409);
+ assert.equal((await call("admin/list",{email})).rows.length,0);
 });

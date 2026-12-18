@@ -1,7 +1,7 @@
 import {base64,encode,receipt,verifyPlay} from "./play.ts";
 
 type Env = {
-  SALES_ENABLED?:string, DB:D1Database, ASSETS:Fetcher, ADMIN_KEY:string, ADMIN_TOTP:string,
+  LEGACY_EMAIL_LOGIN?:string, SALES_ENABLED?:string, DB:D1Database, ASSETS:Fetcher, ADMIN_KEY:string, ADMIN_TOTP:string,
   OTP_SECRET:string, BREVO_API_KEY?:string, RESEND_KEY:string, MAIL_FROM:string,
   PLAY_CREDENTIALS:string, SIGNING_KEY:string
 };
@@ -9,7 +9,7 @@ function ready(e:Env){
   const mail=Boolean((e.BREVO_API_KEY ? /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(e.MAIL_FROM||"") : e.RESEND_KEY && e.MAIL_FROM) && e.OTP_SECRET?.length>=32);
   const signing=Boolean(e.SIGNING_KEY?.includes("BEGIN PRIVATE KEY"));
   const play=Boolean(e.PLAY_CREDENTIALS && signing);
-  return {mail,signing,play,provider:e.BREVO_API_KEY?"Brevo":e.RESEND_KEY?"Resend":"",sales:mail && signing && e.SALES_ENABLED==="true"};
+  return {mail,signing,play,provider:e.BREVO_API_KEY?"Brevo":e.RESEND_KEY?"Resend":"",sales:(e.LEGACY_EMAIL_LOGIN!=="true" || mail) && signing && e.SALES_ENABLED==="true"};
 }
 async function sendEmail(e:Env,email:string,subject:string,text:string){
   const brevo=Boolean(e.BREVO_API_KEY);
@@ -42,6 +42,15 @@ export async function totp(secret:string,time:number){
   const h=new DataView(await crypto.subtle.sign("HMAC",key,counter));
   return String((h.getUint32(h.getUint8(19)&15)&0x7fffffff)%1000000).padStart(6,"0");
 }
+// Export only the public modulus and exponent, never the private JWK.
+async function verificationKey(pem:string){
+ const der=Uint8Array.from(atob(pem.replace(/-----.*?-----|\s/g,"")),c=>c.charCodeAt(0));
+ const algorithm={name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"};
+ const priv=await crypto.subtle.importKey("pkcs8",der,algorithm,true,["sign"]);
+ const {n,e}=await crypto.subtle.exportKey("jwk",priv);
+ const pub=await crypto.subtle.importKey("jwk",{kty:"RSA",n,e},algorithm,true,["verify"]);
+ return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("spki",pub))));
+}
 async function api(req:Request, e:Env, path:string){
   if(req.method!=="POST" || !req.headers.get("content-type")?.startsWith("application/json")) return response({},405);
   if(req.headers.has("Origin") && req.headers.get("Origin")!==new URL(req.url).origin)return response({},403);
@@ -63,6 +72,12 @@ async function api(req:Request, e:Env, path:string){
   if(!b || typeof b!=="object")return fail("invalid");
   const email=String(b.email||"").trim().toLowerCase();
   const validEmail=email.length<=254 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email);
+  const owner=()=>digest("pair:v1:"+email);
+  if(path==="delete-request"){
+    if(!validEmail || !await limit("delete:"+ip,5,900))return fail("invalid");
+    await sql("UPDATE sales SET deletion_requested=COALESCE(deletion_requested,?) WHERE email=? AND reference=?",time,email,String(b.reference||"").trim().toUpperCase()).run();
+    return response({ok:true});
+  }
   if(path.startsWith("admin/")){
     if(!e.ADMIN_KEY || e.ADMIN_KEY.length<32 || !/^[A-Z2-7]{32}$/.test(e.ADMIN_TOTP||""))return fail("denied",403);
     const authorization=req.headers.get("Authorization")||"";
@@ -95,15 +110,40 @@ async function api(req:Request, e:Env, path:string){
       const result=await sql("DELETE FROM sessions WHERE email=(SELECT email FROM sales WHERE id=? AND active=1)",String(b.id)).run();
       return response({removed:result.meta.changes});
     }
-    if(path==="admin/sale"){
+    if(path==="admin/erase"){
+      if(!validEmail || b.confirmed!==true)return fail("invalid");
+      const result=await sql("UPDATE sales SET email=NULL,active=0,deletion_requested=NULL WHERE email=? AND EXISTS(SELECT 1 FROM sales WHERE id=? AND email=? AND deletion_requested IS NOT NULL)",email,String(b.id),email).run();
+      if(!result.meta.changes)return fail("missing",404);
+      await db.batch([sql("DELETE FROM pairing WHERE owner=?",await owner()),sql("DELETE FROM challenges WHERE email=?",email)]);
+      return response({ok:true});
+    }
+    if(path==="admin/sale" || path==="admin/approve"){
       if(!ready(e).sales)return fail("salesDisabled",503);
+      const sale=path==="admin/sale";
       const ref=String(b.reference||"").trim().toUpperCase();
-      if(!validEmail || !["KBZPay","WavePay"].includes(b.provider) || !/^[0-9A-Z-]{5,64}$/.test(ref) ||
-         !Number.isSafeInteger(b.amount) || b.amount<=0 || b.amount>100000000 || b.confirmed!==true)return fail("invalid");
-      const id=crypto.randomUUID();
-      const result=await sql("INSERT OR IGNORE INTO sales(id,email,provider,reference,amount,created) VALUES(?,?,?,?,?,?)",
-        id,email,b.provider,ref,b.amount,time).run();
-      return result.meta.changes ? response({id}) : fail("duplicate",409);
+      if(!validEmail || b.confirmed!==true)return fail("invalid");
+      if(sale && (!["KBZPay","WavePay"].includes(b.provider) || !/^[0-9A-Z-]{5,64}$/.test(ref) ||
+         !Number.isSafeInteger(b.amount) || b.amount<=0 || b.amount>100000000))return fail("invalid");
+      const id=sale?crypto.randomUUID():String(b.id);
+      const code=String(b.deviceCode||"").toUpperCase().replace(/[\s-]/g,"");
+      if(!code && sale && e.LEGACY_EMAIL_LOGIN==="true"){
+        const result=await sql("INSERT OR IGNORE INTO sales(id,email,provider,reference,amount,created) VALUES(?,?,?,?,?,?)",
+          id,email,b.provider,ref,b.amount,time).run();
+        return result.meta.changes ? response({id}) : fail("duplicate",409);
+      }
+      if(!/^KG[A-F0-9]{8}$/.test(code))return fail("pairCode",400);
+      // Check the actual signer before recording an order.
+      await verificationKey(e.SIGNING_KEY);
+      try{
+        const result=await sql(`UPDATE pairing SET approved=?,sale_id=?,provider=?,reference=?,amount=?
+          WHERE code=? AND owner=? AND expires>? AND approved IS NULL`,
+          email,id,sale?b.provider:null,sale?ref:null,sale?b.amount:null,code,await owner(),time).run();
+        return result.meta.changes?response({id}):fail("pairCode",409);
+      }catch(error){
+        for(const key of ["duplicateSale","deviceLimit","inactiveSale","alreadyActive","pairExpired"])
+          if(String(error).includes(key))return fail(key==="duplicateSale"?"duplicate":key,409);
+        throw error;
+      }
     }
     if(path==="admin/revoke"){
       const result=await sql("UPDATE sales SET active=0 WHERE id=? AND active=1",String(b.id)).run();
@@ -113,8 +153,8 @@ async function api(req:Request, e:Env, path:string){
       const offset=Math.max(0,parseInt(b.offset)||0);
       const provider=["KBZPay","WavePay"].includes(b.provider)?b.provider:"";
       const status=b.status==="active"?1:b.status==="revoked"?0:-1;
-      const rows=await sql(`SELECT * FROM sales WHERE (?='' OR email=? OR reference=?)
-        AND (?='' OR provider=?) AND (?=-1 OR active=?) ORDER BY created DESC,id LIMIT 101 OFFSET ?`,
+      const rows=await sql(`SELECT sales.*,(SELECT count(*) FROM sessions WHERE sessions.email=sales.email AND expires>unixepoch()) AS devices FROM sales WHERE (?='' OR email=? OR reference=?)
+        AND (?='' OR provider=?) AND (?=-1 OR active=?) ORDER BY (deletion_requested IS NOT NULL) DESC,created DESC,id LIMIT 101 OFFSET ?`,
         email,email,email.toUpperCase(),provider,provider,status,status,offset).all();
       const daily=await sql(`SELECT date(created,'unixepoch','+390 minutes') AS day, SUM(amount) AS amount
         FROM sales WHERE active=1 AND created>=unixepoch('now','+390 minutes','start of day','-6 days','-390 minutes')
@@ -137,6 +177,7 @@ async function api(req:Request, e:Env, path:string){
   const active=(address:string)=>sql("SELECT 1 FROM sales WHERE email=? AND active=1 LIMIT 1",address).first();
   const installation=String(b.installation||"");
   if(path==="otp" || path==="login" || path==="erase"){
+    if(e.LEGACY_EMAIL_LOGIN!=="true")return fail("disabled",410);
     if(!validEmail || !e.OTP_SECRET || e.OTP_SECRET.length<32)return fail("invalid");
     const purpose=path==="erase" || (path==="otp" && b.erase===true) ? "erase":"login";
     const hash=(code:string)=>digest(JSON.stringify([e.OTP_SECRET,email,purpose,code]));
@@ -167,6 +208,33 @@ async function api(req:Request, e:Env, path:string){
     }
   }
   if(!/^[A-Za-z0-9_-]{22,80}$/.test(installation))return fail("device");
+  if(path==="pair"){
+    if(!validEmail)return fail("email");
+    if(!ready(e).signing)return fail("setup",503);
+    if(!await limit("pair:"+ip,12,900) || !await limit("pair-install:"+installation,4,900))return fail("slow",429);
+    const key=await verificationKey(e.SIGNING_KEY);
+    const token=base64(crypto.getRandomValues(new Uint8Array(32)).buffer);
+    const expires=time+86400;
+    for(let i=0;i<3;i++){
+      const code=crypto.randomUUID().slice(0,8).toUpperCase();
+      const result=await sql("INSERT OR IGNORE INTO pairing(code,owner,installation,digest,expires) VALUES(?,?,?,?,?)",
+        "KG"+code,await owner(),installation,await digest(token),expires).run();
+      if(result.meta.changes)return response({code:"KG-"+code.slice(0,4)+"-"+code.slice(4),token,expires,key});
+    }
+    return fail("unavailable",503);
+  }
+  if(path==="cancel-pair"){
+    const id=await digest(String(b.token));
+    await db.batch([sql("DELETE FROM pairing WHERE digest=? AND installation=?",id,installation),
+      sql("DELETE FROM sessions WHERE digest=? AND installation=?",id,installation)]);
+    return response({ok:true});
+  }
+  if(path==="pair-status"){
+    const id=await digest(String(b.token));
+    if(await sql("SELECT 1 FROM pairing WHERE digest=? AND installation=? AND expires>?",id,installation,time).first())
+      return response({state:"waiting"});
+    path="refresh";
+  }
   const grant=(source:string)=>receipt(source,installation,e.SIGNING_KEY);
   if(path==="login"){
     if(!await active(email))return response({state:"revoked"});
@@ -181,7 +249,7 @@ async function api(req:Request, e:Env, path:string){
     if(!saved.meta.changes)return fail("deviceLimit",409);
     return response({token,receipt:signed,state:"active"});
   }
-  if(["refresh","logout","devices","remove"].includes(path)){
+  if(["refresh","logout","devices","remove","request-erase"].includes(path)){
     const id=await digest(String(b.token));
     if(path==="logout"){
       await sql("DELETE FROM sessions WHERE digest=? AND installation=?",id,installation).run();
@@ -190,6 +258,10 @@ async function api(req:Request, e:Env, path:string){
     const session=await sql("SELECT email,expires FROM sessions WHERE digest=? AND installation=?",id,installation).first<{email:string,expires:number}>();
     if(!session || !await active(session.email))return response({state:"revoked"});
     if(session.expires<=time)return response({state:"expired"});
+    if(path==="request-erase"){
+      await sql("UPDATE sales SET deletion_requested=COALESCE(deletion_requested,?) WHERE email=?",time,session.email).run();
+      return response({ok:true});
+    }
     if(path==="refresh"){
       const renewed=await sql("UPDATE sessions SET expires=? WHERE digest=? AND expires>?",time+86400*180,id,time).run();
       if(!renewed.meta.changes)return response({state:"revoked"});
@@ -225,7 +297,8 @@ export default {
       try{
         await e.DB.prepare("SELECT sessions.device_id FROM sessions,admin_sessions,sales,purchases,challenges,limits,audit LIMIT 0").all();
         if(!await e.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='prune_expired'").first())return response({ok:false},503);
-        return response({service:"ka-gyi",schema:3,ok:true});
+        if(!await e.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='approve_pair'").first())return response({ok:false},503);
+        return response({service:"ka-gyi",schema:4,ok:true});
       }catch{return response({ok:false},503)}
     }
     if(!path.startsWith("/api/"))return e.ASSETS.fetch(req);
