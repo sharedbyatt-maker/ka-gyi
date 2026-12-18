@@ -9,11 +9,12 @@ void main(){
   setUp((){
     vault.clear();
     messenger.setMockMethodCallHandler(Access.channel,(call)async{
-      final id=call.argument<String>('id')??'';
+      final args=(call.arguments as Map?)??{};
+      final id=args['id']??'';
       switch(call.method){
         case 'get': return vault[id]??'';
-        case 'put':vault[id]=call.argument<String>('value')!;return true;
-        case 'check':return call.argument<String>('value')=='signed-$id-${call.argument<String>("installation")}';
+        case 'put':vault[id]=args['value']!;return true;
+        case 'check':return args['value']=='signed-$id-${args["installation"]}';
         case 'restore':
         case 'buy':return 'play-token';
       }
