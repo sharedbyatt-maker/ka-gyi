@@ -63,4 +63,41 @@ void main(){
     expect(a.premium,isTrue);
     expect(vault['pendingPlay'],isEmpty);
   });
+  test('offline recovery, 3-device error and parent session renewal',()async{
+    String state='active';
+    final a=Access.testing((route,b)async{
+      if(state=='offline'){throw Exception('network');}
+      if(state=='deviceLimit'){throw PlatformException(code:'deviceLimit');}
+      if(route=='devices' || route=='remove'){
+        return {'state':'active','devices':<Map<String,dynamic>>[
+          {'id':'one','current':1},
+          if(b['device']!='two'){'id':'two','current':0},
+        ]};
+      }
+      return {'state':state,'receipt':'signed-parent-${b["installation"]}','token':'session'};
+    });
+    await a.init();
+    state='deviceLimit';
+    await a.perform('login');
+    expect(a.message,'deviceLimit');
+    expect(a.premium,isFalse);
+    state='active';
+    await a.perform('login');
+    await a.perform('devices');
+    expect(a.devices,hasLength(2));
+    await a.perform('remove',device:'two');
+    expect(a.devices.single['current'],1);
+    state='offline';
+    await a.refresh();
+    expect(a.parent,isTrue);
+    state='expired';
+    await a.refresh();
+    expect(a.needsLogin,isTrue);
+    expect(a.parent,isFalse);
+    expect(a.devices,isEmpty);
+    state='active';
+    await a.perform('login');
+    expect(a.needsLogin,isFalse);
+    expect(a.premium,isTrue);
+  });
 }

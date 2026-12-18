@@ -43,11 +43,14 @@ export async function verifyPlay(token:string,credentials:string,record:(id:stri
   if (data.purchaseState===2) return "pending";
   if (data.purchaseState!==0 && data.purchaseState!==1) throw Error("unknown");
   const valid = data.purchaseState===0 && data.consumptionState===0;
-  await record(data.orderId || "",valid);
-  if (!valid) return "revoked";
+  if (!valid) {
+    await record(data.orderId || "",false);
+    return "revoked";
+  }
   if (data.acknowledgementState===0) {
     const ack=await fetch(url+":acknowledge",{method:"POST",headers,body:"{}"});
     if(!ack.ok) throw Error("ack");
   } else if (data.acknowledgementState!==1) throw Error("status");
+  await record(data.orderId || "",true);
   return "active";
 }

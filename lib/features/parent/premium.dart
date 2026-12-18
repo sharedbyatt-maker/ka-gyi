@@ -7,6 +7,8 @@ String feedback(Progress p) {
   final t=p.t;
   return switch(p.access.message){
     'active'=>t('အသုံးပြုခွင့်ရပါပြီ','Premium active'),
+    'deviceLimit'=>t('စက် ၃ လုံး ပြည့်နေပါပြီ။ ဝင်ထားသည့်စက်မှ စက်ဟောင်းတစ်လုံး ဖြုတ်ပြီး ကုဒ်အသစ်တောင်းပါ။','3 devices in use. Remove one from a signed-in device, then request a new code.'),
+    'removed'=>t('စက်ဖြုတ်ပြီးပါပြီ','Device removed'),
     'deleted'=>t('အကောင့်ဖျက်ပြီးပါပြီ','Account deleted'),
     'signedOut'=>t('ထွက်ပြီးပါပြီ','Signed out'),
     'sent'=>t('အကောင့်ရှိပါက အီးမေးလ်ထဲမှ ကုဒ်ကို ၁၀ မိနစ်အတွင်း ထည့်ပါ။','If registered, enter the code in your email within 10 minutes.'),
@@ -61,16 +63,52 @@ class _PremiumPanelState extends State<PremiumPanel>{
           child:Text(a.price.isEmpty?t('ဈေးနှုန်း ကြည့်မယ်','Check price'): '${t("တစ်ကြိမ်ဝယ်မယ်","Buy once")} · ${a.price}')),
         Wrap(alignment:WrapAlignment.center,children:[
           TextButton(onPressed:a.busy?null:()=>a.perform('restore'),child:Text(t('ဝယ်ထားမှု ပြန်ယူရန်','Restore purchase'),style:title(15,paper))),
+          if(a.parent) TextButton.icon(
+            icon:const Icon(Icons.devices_rounded,color:amber),
+            onPressed:a.busy?null:()=>showDevices(context,p),
+            label:Text(t('ချိတ်ထားသောစက်များ','My devices'),style:title(15,paper))),
           TextButton(onPressed:a.busy?null:()=>a.parent?a.perform('logout'):account(context,p,false),
             child:Text(a.parent?t('အကောင့်မှထွက်ရန်','Sign out'):t('မိဘအကောင့် ဝင်ရန်','Parent sign-in'),style:title(15,paper))),
           TextButton(onPressed:a.busy?null:()=>account(context,p,true),
             child:Text(t('မိဘအကောင့်ဖျက်ရန်','Delete parent account'),style:title(14,paper))),
         ]),
+        if(a.needsLogin && !a.parent) Text(t('မိဘအကောင့် ပြန်ဝင်ပြီး ဝယ်ထားမှုကို ပြန်စစ်ပါ။ မှတ်တမ်းများ မပျက်ပါ။','Sign back in to check access. Local progress is safe.'),style:title(15,amber)),
         if(feedback(p).isNotEmpty)Text(feedback(p),style:title(15,amber)),
       ]
     ]));
   }
 }
+Future<void> showDevices(BuildContext context,Progress p) async{
+  final a=p.access,t=p.t;
+  await a.perform('devices');
+  if(!context.mounted || !a.parent){return;}
+  await showDialog<void>(context:context,builder:(ctx)=>ListenableBuilder(
+    listenable:a,builder:(_,__)=>AlertDialog(
+      scrollable:true,
+      title:Text(t('ချိတ်ထားသောစက်များ','My devices')),
+      content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(t('စက် ၃ လုံးအထိ ချိတ်နိုင်သည်။ ဖြုတ်ထားသောစက် အင်တာနက်ပြန်ရချိန်တွင် ပြောင်းလဲပါမည်။','Up to 3 devices. Removed devices lose parent access when they reconnect.')),
+        if(a.busy)const LinearProgressIndicator(),
+        for(final item in a.devices)
+          ListTile(contentPadding:EdgeInsets.zero,
+            title:Text(item['current']==1?t('ဒီစက်','This device'):t('အခြားစက်','Other device')),
+            subtitle:Text('${item["label"]} · ${DateTime.fromMillisecondsSinceEpoch((item["lastSeen"] as int)*1000).toString().substring(0,10)}'),
+            trailing:item['current']==1?const Icon(Icons.verified_rounded,color:teal):IconButton(
+              tooltip:t('စက်ဖြုတ်မယ်','Remove device'),
+              icon:const Icon(Icons.link_off_rounded),
+              onPressed:a.busy?null:()async{
+                final ok=await showDialog<bool>(context:ctx,builder:(d)=>AlertDialog(
+                  title:Text('${t("စက်ဖြုတ်မလား","Remove device")} · ${item["label"]}?'),
+                  actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:Text(t('ပယ်ဖျက်','Cancel'))),
+                    FilledButton(onPressed:()=>Navigator.pop(d,true),child:Text(t('ဖြုတ်မယ်','Remove')))]));
+                if(ok==true && ctx.mounted){await a.perform('remove',device:item['id']);}
+              })),
+        if(feedback(p).isNotEmpty)Text(feedback(p))
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('ပိတ်မယ်','Close')))]
+    )));
+}
+
 Future<void> account(BuildContext context,Progress p,bool erase) async{
   String email='',code='';
   final a=p.access,t=p.t;
