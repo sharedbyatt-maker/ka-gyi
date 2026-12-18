@@ -5,3 +5,4 @@ wrangler.private.toml
 *.pem
 *.jks
 node_modules/
+wrangler.build.toml

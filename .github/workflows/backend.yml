@@ -19,3 +19,5 @@ jobs:
       - run: node --check server/public/admin.js && node --check server/public/delete.js
       - run: node setup.mjs --test-local && node --experimental-strip-types smoke.mjs
         working-directory: server
+      - run: node deploy.mjs --check
+        working-directory: server
