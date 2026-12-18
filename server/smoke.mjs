@@ -18,7 +18,7 @@ try{
  }
  const status=await fetch(root+'/api/health');
  assert.equal(status.status,200);
- assert.equal((await status.json()).schema,2);
+ assert.equal((await status.json()).schema,3);
  assert.match(await (await fetch(root+'/admin')).text(),/id="signin"/);
  async function post(path,token,otp=''){
    return fetch(root+'/api/admin/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'X-Code':otp},body:'{}'});

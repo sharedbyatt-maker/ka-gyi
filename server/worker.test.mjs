@@ -8,6 +8,8 @@ const db=new DatabaseSync(':memory:');
 db.exec(readFileSync(new URL('./migrations/0001.sql',import.meta.url),'utf8'));
 db.exec(readFileSync(new URL('./migrations/0002_security.sql',import.meta.url),'utf8'));
 let clock=1800000029,session='',ackFails=false;
+db.exec(readFileSync(new URL("./migrations/0003_expiry.sql",import.meta.url),"utf8"));
+db.function("unixepoch",()=>clock);
 Date.now=()=>clock*1000;
 function prepare(query){
  const s=db.prepare(query);
@@ -165,4 +167,34 @@ test("migration keeps three most recent distinct installations from legacy sessi
  old.exec(readFileSync(new URL('./migrations/0002_security.sql',import.meta.url),'utf8'));
  assert.deepEqual(old.prepare('select digest from sessions order by digest').all().map(r=>r.digest),['1','2','4']);
  old.close();
+});
+
+test("D1 cleans bounded batches without cron and keeps active access", async()=>{
+ const local=new DatabaseSync(':memory:');
+ for(const migration of ['0001','0002_security','0003_expiry']){
+   local.exec(readFileSync(new URL('./migrations/'+migration+'.sql',import.meta.url),'utf8'));
+ }
+ let t=1000;
+ local.function('unixepoch',()=>t);
+ for(let i=1;i<=11;i++){
+   const expiry=i===11?3000:1500;
+   local.prepare('INSERT INTO limits VALUES(?,1,?)').run(String(i),expiry);
+   local.prepare('INSERT INTO challenges VALUES(?,?,?,0)').run(String(i),'hash',expiry);
+   local.prepare('INSERT INTO sessions VALUES(?,?,?,?,?)').run(String(i),String(i),'test',expiry,String(i));
+   local.prepare('INSERT INTO admin_sessions VALUES(?,?,?)').run(i,String(i),expiry);
+ }
+ t=2000;
+ for(const remaining of [2,0]){
+   local.prepare('INSERT INTO limits VALUES(?,1,2500)').run('fresh'+remaining);
+   for(const table of ['limits','challenges','sessions','admin_sessions']){
+     assert.equal(local.prepare('SELECT count(*) n FROM '+table+' WHERE expires<2000').get().n,remaining);
+     assert.equal(local.prepare('SELECT count(*) n FROM '+table+' WHERE expires=3000').get().n,1);
+   }
+ }
+ local.close();
+ assert.doesNotMatch(readFileSync(new URL('./wrangler.toml',import.meta.url),'utf8'),/^\s*crons\s*=/m);
+ const health=()=>worker.fetch(new Request('https://local/api/health'),env);
+ assert.equal((await (await health()).json()).schema,3);
+ db.exec("DROP TRIGGER prune_expired");
+ assert.equal((await health()).status,503);
 });

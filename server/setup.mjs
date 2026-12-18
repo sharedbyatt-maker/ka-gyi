@@ -56,7 +56,7 @@ async function health(url){
    try{
      const ping=await fetch(url+'/api/health',{signal:AbortSignal.timeout(6000),redirect:'error'});
      const info=await ping.json();
-     if(ping.ok && info.service==='ka-gyi' && info.schema===2 && info.ok){
+     if(ping.ok && info.service==='ka-gyi' && info.schema===3 && info.ok){
        const page=await fetch(url+'/admin',{signal:AbortSignal.timeout(6000),redirect:'error'});
        if(page.ok && (await page.text()).includes('id="signin"'))return;
      }
