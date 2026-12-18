@@ -1,3 +1,4 @@
+import 'premium.dart';
 import 'report.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -6,7 +7,7 @@ import '../../core/paper.dart';
 
 Future<void> parents(BuildContext context, Progress p) async {
   p.voice.stop();
-  final a = Random().nextInt(8) + 5, b = Random().nextInt(8) + 3;
+  final a = Random.secure().nextInt(70) + 19, b = Random.secure().nextInt(30) + 12;
   bool wrong = false;
   String answer = '';
   final pass = await showDialog<bool>(
@@ -56,10 +57,7 @@ Future<void> parents(BuildContext context, Progress p) async {
                         trailing: IconButton(
                             onPressed: () => Navigator.pop(ctx),
                             icon: const Icon(Icons.close))),
-                    SwitchListTile(
-                        value: p.unlockedAll,
-                        onChanged: p.unlock,
-                        title: Text(p.t('ကမ္ဘာ ၂ ဖွင့်ရန်', 'Unlock World 2'))),
+                    PremiumPanel(p),
                     SwitchListTile(
                         value: p.soundEnabled,
                         onChanged: p.sound,
@@ -70,5 +68,6 @@ Future<void> parents(BuildContext context, Progress p) async {
                         title: const Text('မြန်မာ / English'),
                         subtitle: Text(p.t('မြန်မာ', 'English'))),
                     Report(p),
+                    FamilyPanel(p),
                   ])))));
 }

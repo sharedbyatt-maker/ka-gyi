@@ -1,3 +1,4 @@
+import 'access.dart';
 import 'learning.dart';
 import 'dart:convert';
 import 'dart:math';
@@ -25,7 +26,7 @@ class Progress extends ChangeNotifier {
   final SharedPreferences prefs;
   final List<Letter> letters;
   final Set<String> clips;
-  late final Map<String, int> completed = _loadCompleted();
+  late Map<String, int> completed = _loadCompleted();
 
   T _read<T>(String key, T fallback) {
     final value = prefs.get(key);
@@ -33,7 +34,7 @@ class Progress extends ChangeNotifier {
   }
 
   Map<String, int> _loadCompleted() {
-    final raw = prefs.get('completed');
+    final raw = prefs.get(_prefix+'completed');
     if (raw is! String) return {};
     try {
       final decoded = jsonDecode(raw);
@@ -56,16 +57,57 @@ class Progress extends ChangeNotifier {
   }
 
   void _backup(String raw) {
-    if (!prefs.containsKey('completedRecovery')) {
-      prefs.setString('completedRecovery', raw);
+    if (!prefs.containsKey(_prefix+'completedRecovery')) {
+      prefs.setString(_prefix+'completedRecovery', raw);
     }
   }
 
   final VoiceDirector voice;
+  final Access access;
+  late int profile = unlockedAll ? _read('activeProfile',0).clamp(0,4) : 0;
+  int generation=0;
+  String get _prefix => profile==0 ? '' : 'child.$profile.';
+  String name(int i) => _read('profileName.$i','').isEmpty
+    ? '${t("ကလေး","Learner")} ${i+1}' : _read('profileName.$i','');
+  void _reload(){
+    voice.stop();
+    generation++;
+    completed=_loadCompleted();
+    learning=Learning(prefs,prefix:_prefix);
+    notifyListeners();
+  }
+  void _accessChanged(){
+    if(!unlockedAll && profile!=0){
+      profile=0;
+      _reload();
+    }else{
+      notifyListeners();
+    }
+  }
+  void switchProfile(int i,String nickname){
+    if(i<0 || i>=5 || (!unlockedAll && i!=0))return;
+    prefs.setString('profileName.$i',nickname.trim());
+    profile=i;
+    prefs.setInt('activeProfile',i);
+    _reload();
+  }
+  void clearLocal(){
+    for(final key in prefs.getKeys().toList()){
+      if(key.startsWith('child.') || key.startsWith('profileName.') ||
+        ['completed','completedRecovery','quizScore','learning.v1','learning.recovery','level','activeProfile','unlockedAll'].contains(key)){
+        prefs.remove(key);
+      }
+    }
+    profile=0;
+    _reload();
+  }
 
-  Progress(this.prefs, this.letters, this.clips, {VoiceOutput? output})
-      : voice = VoiceDirector(clips, output: output);
-  static Future<Progress> load() async {
+
+  Progress(this.prefs, this.letters, this.clips, {VoiceOutput? output,Access? service})
+      : access=service??Access(),voice = VoiceDirector(clips, output: output){
+    access.addListener(_accessChanged);
+  }
+  static Future<Progress> load({Access? service}) async {
     final data =
         jsonDecode(await rootBundle.loadString('assets/data/letters.json'))
             as List;
@@ -74,18 +116,18 @@ class Progress extends ChangeNotifier {
         [for (final item in data) Letter(item)],
         (await AssetManifest.loadFromAssetBundle(rootBundle))
             .listAssets()
-            .toSet());
+            .toSet(),service:service);
   }
 
-  int get level => (_read('level', 0)).clamp(0, 3);
+  int get level => (_read(_prefix+'level', 0)).clamp(0, 3);
   void setLevel(int value) {
-    prefs.setInt('level', value);
+    prefs.setInt(_prefix+'level', value);
     notifyListeners();
   }
 
-  bool get unlockedAll => _read('unlockedAll', false);
+  bool get unlockedAll => access.premium;
   bool get soundEnabled => _read('soundEnabled', true);
-  int get quizScore => max(0, _read('quizScore', 0));
+  int get quizScore => max(0, _read(_prefix+'quizScore', 0));
   String get locale => prefs.get('locale') == 'en' ? 'en' : 'my';
   String t(String my, String en) => locale == 'my' ? my : en;
   bool locked(Letter l) => l.world == 2 && !unlockedAll;
@@ -97,7 +139,7 @@ class Progress extends ChangeNotifier {
 
   Letter get next => letters.firstWhere((l) => !locked(l) && stars(l) == 0,
       orElse: () => letters.first);
-  late final learning = Learning(prefs);
+  late Learning learning = Learning(prefs,prefix:_prefix);
 
   List<Letter> get recommendations {
     final pool = letters.where((l) => !locked(l)).toList();
@@ -133,17 +175,12 @@ class Progress extends ChangeNotifier {
     if (locked(l) || score < 1 || score > 3) return;
     completed['${l.id}'] = max(score, stars(l));
     learning.write(l.id,score);
-    prefs.setString('completed', jsonEncode(completed));
+    prefs.setString(_prefix+'completed', jsonEncode(completed));
     notifyListeners();
   }
 
   void win() {
-    prefs.setInt('quizScore', quizScore + 1);
-    notifyListeners();
-  }
-
-  void unlock(bool value) {
-    prefs.setBool('unlockedAll', value);
+    prefs.setInt(_prefix+'quizScore', quizScore + 1);
     notifyListeners();
   }
 
@@ -205,6 +242,7 @@ class Progress extends ChangeNotifier {
 
   @override
   void dispose() {
+    access.removeListener(_accessChanged);
     voice.close();
     super.dispose();
   }

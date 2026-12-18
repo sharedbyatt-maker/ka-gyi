@@ -1,0 +1,164 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+class Access extends ChangeNotifier {
+  static const channel = MethodChannel('kagyi/store');
+  static const endpoint = String.fromEnvironment('KAGYI_API');
+  static const publicKey = String.fromEnvironment('KAGYI_PUBLIC_KEY');
+  bool get configured => endpoint.startsWith('https://') && publicKey.isNotEmpty;
+  bool _demo = false, _trial = false, busy = false;
+  bool get demo => _demo;
+  bool get premium => _trial || _grants.isNotEmpty;
+  bool get parent => _grants.contains('parent');
+  bool get play => _grants.contains('play');
+  final _grants = <String>{};
+  String installation = '', message = '', price = '';
+  final _tokens = <String,String>{};
+
+  Future<String> _get(String id) async => await channel.invokeMethod<String>('get',{'id':id}) ?? '';
+  Future<void> _save(String id,String value) async {
+    await channel.invokeMethod('put',{'id':id,'value':value});
+  }
+  Future<bool> _valid(String source,String value) async => value.isNotEmpty &&
+    await channel.invokeMethod<bool>('check',{'id':source,'value':value,
+        'key':publicKey,'installation':installation}) == true;
+
+  Future<void> init() async {
+    if(const bool.fromEnvironment('PREVIEW')){
+      _demo = await channel.invokeMethod<bool>('preview') == true;
+      if(_demo) return;
+    }
+    if(!configured)return;
+    installation=await _get('installation');
+    if(installation.isEmpty){
+      final rng=Random.secure();
+      installation=base64Url.encode(List.generate(24,(_)=>rng.nextInt(256)));
+      await _save('installation',installation);
+    }
+    for(final id in ['play','parent']){
+      try{
+        final raw=await _get(id);
+        if(raw.isEmpty)continue;
+        final record=jsonDecode(raw);
+        if(await _valid(id,record['receipt'])){
+          _tokens[id]=record['token'];
+          _grants.add(id);
+        }
+      }catch(_){await _save(id,'');}
+    }
+  }
+
+  void preview(bool value) {
+    if(!_demo)return;
+    _trial=value;
+    notifyListeners();
+  }
+
+  Future<Map<String,dynamic>> _request(String path,Map<String,Object> body) async {
+    if(!configured || installation.isEmpty || _demo)throw const FormatException();
+    final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
+    try{
+      final req=await client.postUrl(Uri.parse('$endpoint/api/$path'));
+      req.followRedirects=false;
+      req.headers.contentType=ContentType.json;
+      req.write(jsonEncode({...body,'installation':installation}));
+      final res=await req.close().timeout(const Duration(seconds:18));
+      final data=jsonDecode(await utf8.decoder.bind(res).join().timeout(const Duration(seconds:10)));
+      if(res.statusCode!=200)throw PlatformException(code:data['error']??'error');
+      return data as Map<String,dynamic>;
+    }finally{client.close(force:true);}
+  }
+
+  Future<void> _clear(String id) async {
+    await _save(id,'');
+    _tokens.remove(id);
+    _grants.remove(id);
+  }
+
+  Future<void> _accept(String id,String token,Map<String,dynamic> result) async {
+    if(result['state']=='revoked' || result['state']=='expired'){
+      await _clear(id);
+      throw PlatformException(code:result['state']);
+    }
+    if(result['state']=='pending')throw PlatformException(code:'pending');
+    final signed=result['receipt'] as String;
+    if(!await _valid(id,signed))throw const FormatException();
+    await _save(id,jsonEncode({'receipt':signed,'token':token}));
+    _tokens[id]=token;
+    _grants.add(id);
+    message='active';
+  }
+
+  Future<void> _store(String action) async {
+    final token=await channel.invokeMethod<String>(action).timeout(const Duration(minutes:5));
+    if(token==null || token.isEmpty){
+      if(action=='restore')await _clear('play');
+      message='empty';
+      return;
+    }
+    await _accept('play',token,await _request('play',{'token':token}));
+  }
+
+  Future<void> loadPrice() async {
+    if(!configured || _demo || price.isNotEmpty)return;
+    try{
+      price=await channel.invokeMethod<String>('price')??'';
+      notifyListeners();
+    }catch(_){ /* Restore and retry are available even if price lookup fails. */ }
+  }
+
+  Future<void> refresh() async {
+    if(!configured || _demo || busy || installation.isEmpty)return;
+    busy=true;
+    notifyListeners();
+    try{
+      for(final id in _tokens.keys.toList()){
+        final token=_tokens[id]!;
+        try{
+          await _accept(id,token,await _request(id=='play'?'play':'refresh',{'token':token}));
+        }catch(_){ /* A network outage must not revoke a verified receipt. */ }
+      }
+      if(!play){
+        try{await _store('restore');}catch(_){}
+      }
+    }finally{message='';busy=false;notifyListeners();}
+  }
+
+  Future<void> perform(String action,{String email='',String code='',bool erase=false}) async {
+    if(busy)return;
+    busy=true;
+    message='';
+    notifyListeners();
+    try{
+      if(!configured || _demo || installation.isEmpty)throw PlatformException(code:'setup');
+      switch(action){
+        case 'buy':
+        case 'restore':
+          await _store(action);
+        case 'otp':
+          await _request('otp',{'email':email,'erase':erase});
+          message='sent';
+        case 'login':
+          final data=await _request('login',{'email':email,'code':code});
+          await _accept('parent',data['token']??'',data);
+        case 'logout':
+          final token=_tokens['parent'];
+          await _clear('parent');
+          if(token!=null){
+            try{await _request('logout',{'token':token});}catch(_){}
+          }
+          message='signedOut';
+        case 'erase':
+          await _request('erase',{'email':email,'code':code});
+          await _clear('parent');
+          message='deleted';
+      }
+    } on PlatformException catch(e){ message=e.code; }
+    catch(_){message='network';}
+    finally{busy=false;notifyListeners();}
+  }
+}

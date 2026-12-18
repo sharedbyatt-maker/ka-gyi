@@ -96,6 +96,7 @@ class PracticeDay {
 
 class Learning {
   static const key = 'learning.v1';
+  final String prefix;
   final SharedPreferences prefs;
   final DateTime Function() clock;
   final _letters = <int, LetterPractice>{};
@@ -105,8 +106,8 @@ class Learning {
   PracticeDay get daily => day(today);
   LetterPractice stats(int id) => _letters[id] ?? LetterPractice();
 
-  Learning(this.prefs, {DateTime Function()? now}) : clock = now ?? DateTime.now {
-    final raw = prefs.get(key);
+  Learning(this.prefs, {this.prefix="", DateTime Function()? now}) : clock = now ?? DateTime.now {
+    final raw = prefs.get(prefix+key);
     if (raw is! String) return;
     try {
       final state = jsonDecode(raw);
@@ -127,8 +128,8 @@ class Learning {
         }
       }
     } on FormatException {
-      if (!prefs.containsKey('learning.recovery')) {
-        prefs.setString('learning.recovery', raw);
+      if (!prefs.containsKey(prefix+'learning.recovery')) {
+        prefs.setString(prefix+'learning.recovery', raw);
       }
     }
   }
@@ -136,7 +137,7 @@ class Learning {
   void _save() {
     final now = today;
     _days.removeWhere((d, _) => d < now - 29 || d > now);
-    prefs.setString(key, jsonEncode({
+    prefs.setString(prefix+key, jsonEncode({
       'letters': {for (final e in _letters.entries) '${e.key}': e.value.toJson()},
       'days': {for (final e in _days.entries) '${e.key}': e.value.toJson()},
     }));

@@ -10,7 +10,10 @@ import 'features/tracing/lesson.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(KaGyiApp(await Progress.load()));
+  final p=await Progress.load();
+  try{await p.access.init();}catch(_){p.access.message='setup';}
+  runApp(KaGyiApp(p));
+  unawaited(p.access.refresh());
 }
 
 class KaGyiApp extends StatelessWidget {
@@ -30,12 +33,13 @@ class KaGyiApp extends StatelessWidget {
               surface: paper,
               primary: const Color(0xFF1C756A),
               onSurface: ink)),
-      home: _Shell(progress));
+      home: ListenableBuilder(listenable:progress,builder:(_,__) =>
+        _Shell(progress,key:ValueKey(progress.generation))));
 }
 
 class _Shell extends StatefulWidget {
   final Progress p;
-  const _Shell(this.p);
+  const _Shell(this.p,{super.key});
   @override
   State<_Shell> createState() => _ShellState();
 }
@@ -59,7 +63,10 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) refreshDate();
+    if (state == AppLifecycleState.resumed) {
+      refreshDate();
+      unawaited(p.access.refresh());
+    }
     p.voice.foreground(state == AppLifecycleState.resumed);
   }
 
