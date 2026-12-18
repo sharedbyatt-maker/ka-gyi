@@ -21,7 +21,8 @@ class MainActivity : FlutterActivity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) { reply.success(false); return }
         try {
-            PdfDocument().use { doc ->
+            val doc = PdfDocument()
+            try {
                 val page = doc.startPage(PdfDocument.PageInfo.Builder(842,595,1).create())
                 val canvas = page.canvas
                 canvas.drawColor(Color.rgb(255,250,237))
@@ -51,7 +52,7 @@ class MainActivity : FlutterActivity() {
                 line("Issued   "+date,507f,17f,"#20786A")
                 doc.finishPage(page)
                 requireNotNull(contentResolver.openOutputStream(uri)).use { doc.writeTo(it) }
-            }
+            } finally { doc.close() }
             reply.success(true)
         } catch (_: Exception) { reply.error("pdf",null,null) }
     }
