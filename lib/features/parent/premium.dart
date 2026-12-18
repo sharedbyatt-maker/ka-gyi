@@ -30,7 +30,7 @@ class _PremiumPanelState extends State<PremiumPanel>{
   @override
   void initState(){
     super.initState();
-    widget.p.access.loadPrice();
+    if(!widget.p.access.premium)widget.p.access.loadPrice();
   }
   @override
   Widget build(BuildContext context){

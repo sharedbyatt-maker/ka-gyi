@@ -6,10 +6,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class Access extends ChangeNotifier {
+  Access() : _transport=null;
+  @visibleForTesting
+  Access.testing(this._transport);
+  final Future<Map<String,dynamic>> Function(String,Map<String,Object>)? _transport;
   static const channel = MethodChannel('kagyi/store');
   static const endpoint = String.fromEnvironment('KAGYI_API');
   static const publicKey = String.fromEnvironment('KAGYI_PUBLIC_KEY');
-  bool get configured => endpoint.startsWith('https://') && publicKey.isNotEmpty;
+  bool get configured => _transport != null || endpoint.startsWith('https://') && publicKey.isNotEmpty;
   bool _demo = false, _trial = false, busy = false;
   bool get demo => _demo;
   bool get premium => _trial || _grants.isNotEmpty;
@@ -60,6 +64,7 @@ class Access extends ChangeNotifier {
 
   Future<Map<String,dynamic>> _request(String path,Map<String,Object> body) async {
     if(!configured || installation.isEmpty || _demo){throw const FormatException();}
+    if(_transport!=null){return _transport(path,{...body,'installation':installation});}
     final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
     try{
       final req=await client.postUrl(Uri.parse('$endpoint/api/$path'));
@@ -94,13 +99,15 @@ class Access extends ChangeNotifier {
   }
 
   Future<void> _store(String action) async {
+    if(action=='buy')await _save('pendingPlay','yes');
     final token=await channel.invokeMethod<String>(action).timeout(const Duration(minutes:5));
     if(token==null || token.isEmpty){
-      if(action=='restore')await _clear('play');
+      // A store query alone cannot establish that a verified purchase was refunded.
       message='empty';
       return;
     }
     await _accept('play',token,await _request('play',{'token':token}));
+    await _save('pendingPlay','');
   }
 
   Future<void> loadPrice() async {
@@ -122,9 +129,11 @@ class Access extends ChangeNotifier {
           await _accept(id,token,await _request(id=='play'?'play':'refresh',{'token':token}));
         }catch(_){ /* A network outage must not revoke a verified receipt. */ }
       }
-      if(!play){
-        try{await _store('restore');}catch(_){}
-      }
+      try {
+        if(!play && await _get('pendingPlay')=='yes'){
+          await _store('restore');
+        }
+      }catch(_){ /* Keep the marker for the next resume. */ }
     }finally{message='';busy=false;notifyListeners();}
   }
 
@@ -157,7 +166,10 @@ class Access extends ChangeNotifier {
           await _clear('parent');
           message='deleted';
       }
-    } on PlatformException catch(e){ message=e.code; }
+    } on PlatformException catch(e){
+      message=e.code;
+      if(action=='buy' && e.code=='cancel'){await _save('pendingPlay','');}
+    }
     catch(_){message='network';}
     finally{busy=false;notifyListeners();}
   }

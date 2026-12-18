@@ -1,0 +1,7 @@
+.wrangler/
+.dev.vars*
+.env*
+wrangler.private.toml
+*.pem
+*.jks
+node_modules/
