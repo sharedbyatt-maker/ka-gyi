@@ -59,7 +59,7 @@ class Access extends ChangeNotifier {
   }
 
   Future<Map<String,dynamic>> _request(String path,Map<String,Object> body) async {
-    if(!configured || installation.isEmpty || _demo)throw const FormatException();
+    if(!configured || installation.isEmpty || _demo){throw const FormatException();}
     final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
     try{
       final req=await client.postUrl(Uri.parse('$endpoint/api/$path'));
@@ -68,7 +68,7 @@ class Access extends ChangeNotifier {
       req.write(jsonEncode({...body,'installation':installation}));
       final res=await req.close().timeout(const Duration(seconds:18));
       final data=jsonDecode(await utf8.decoder.bind(res).join().timeout(const Duration(seconds:10)));
-      if(res.statusCode!=200)throw PlatformException(code:data['error']??'error');
+      if(res.statusCode!=200){throw PlatformException(code:data['error']??'error');}
       return data as Map<String,dynamic>;
     }finally{client.close(force:true);}
   }
@@ -84,9 +84,9 @@ class Access extends ChangeNotifier {
       await _clear(id);
       throw PlatformException(code:result['state']);
     }
-    if(result['state']=='pending')throw PlatformException(code:'pending');
+    if(result['state']=='pending'){throw PlatformException(code:'pending');}
     final signed=result['receipt'] as String;
-    if(!await _valid(id,signed))throw const FormatException();
+    if(!await _valid(id,signed)){throw const FormatException();}
     await _save(id,jsonEncode({'receipt':signed,'token':token}));
     _tokens[id]=token;
     _grants.add(id);
@@ -134,7 +134,7 @@ class Access extends ChangeNotifier {
     message='';
     notifyListeners();
     try{
-      if(!configured || _demo || installation.isEmpty)throw PlatformException(code:'setup');
+      if(!configured || _demo || installation.isEmpty){throw PlatformException(code:'setup');}
       switch(action){
         case 'buy':
         case 'restore':

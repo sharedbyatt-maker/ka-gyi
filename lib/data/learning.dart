@@ -128,8 +128,8 @@ class Learning {
         }
       }
     } on FormatException {
-      if (!prefs.containsKey(prefix+'learning.recovery')) {
-        prefs.setString(prefix+'learning.recovery', raw);
+      if (!prefs.containsKey('${prefix}learning.recovery')) {
+        prefs.setString('${prefix}learning.recovery', raw);
       }
     }
   }

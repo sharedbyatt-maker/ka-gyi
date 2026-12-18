@@ -90,7 +90,7 @@ Future<void> account(BuildContext context,Progress p,bool erase) async{
         TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('ပိတ်မယ်','Close'))),
         FilledButton(onPressed:a.busy?null:()async{
           await a.perform(erase?'erase':'login',email:email,code:code);
-          if(ctx.mounted && ['active','deleted'].contains(a.message))Navigator.pop(ctx);
+          if(ctx.mounted && ['active','deleted'].contains(a.message)){Navigator.pop(ctx);}
         },child:Text(erase?t('အပြီးဖျက်မည်','Delete permanently'):t('ဝင်မယ်','Sign in')))
       ])));
 }
@@ -130,7 +130,7 @@ class FamilyPanel extends StatelessWidget{
             try{
               await Access.channel.invokeMethod('certificate',{'name':p.name(p.profile),'date':DateTime.now().toIso8601String().substring(0,10)});
             }catch(_){
-              if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(t('သိမ်း၍မရပါ','Could not save PDF'))));
+              if(context.mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(t('သိမ်း၍မရပါ','Could not save PDF'))));}
             }
           }),
       ],

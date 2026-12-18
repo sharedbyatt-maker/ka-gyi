@@ -34,7 +34,7 @@ class Progress extends ChangeNotifier {
   }
 
   Map<String, int> _loadCompleted() {
-    final raw = prefs.get(_prefix+'completed');
+    final raw = prefs.get('${_prefix}completed');
     if (raw is! String) return {};
     try {
       final decoded = jsonDecode(raw);
@@ -57,8 +57,8 @@ class Progress extends ChangeNotifier {
   }
 
   void _backup(String raw) {
-    if (!prefs.containsKey(_prefix+'completedRecovery')) {
-      prefs.setString(_prefix+'completedRecovery', raw);
+    if (!prefs.containsKey('${_prefix}completedRecovery')) {
+      prefs.setString('${_prefix}completedRecovery', raw);
     }
   }
 
@@ -119,15 +119,15 @@ class Progress extends ChangeNotifier {
             .toSet(),service:service);
   }
 
-  int get level => (_read(_prefix+'level', 0)).clamp(0, 3);
+  int get level => (_read('${_prefix}level', 0)).clamp(0, 3);
   void setLevel(int value) {
-    prefs.setInt(_prefix+'level', value);
+    prefs.setInt('${_prefix}level', value);
     notifyListeners();
   }
 
   bool get unlockedAll => access.premium;
   bool get soundEnabled => _read('soundEnabled', true);
-  int get quizScore => max(0, _read(_prefix+'quizScore', 0));
+  int get quizScore => max(0, _read('${_prefix}quizScore', 0));
   String get locale => prefs.get('locale') == 'en' ? 'en' : 'my';
   String t(String my, String en) => locale == 'my' ? my : en;
   bool locked(Letter l) => l.world == 2 && !unlockedAll;
@@ -175,12 +175,12 @@ class Progress extends ChangeNotifier {
     if (locked(l) || score < 1 || score > 3) return;
     completed['${l.id}'] = max(score, stars(l));
     learning.write(l.id,score);
-    prefs.setString(_prefix+'completed', jsonEncode(completed));
+    prefs.setString('${_prefix}completed', jsonEncode(completed));
     notifyListeners();
   }
 
   void win() {
-    prefs.setInt(_prefix+'quizScore', quizScore + 1);
+    prefs.setInt('${_prefix}quizScore', quizScore + 1);
     notifyListeners();
   }
 
