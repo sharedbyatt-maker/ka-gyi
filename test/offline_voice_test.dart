@@ -1,3 +1,4 @@
+import 'fake_access.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -92,7 +93,7 @@ void main() {
     speaker.events.add(null);
     await Future<void>.delayed(Duration.zero);
     expect(speaker.calls.last,'audio/world.mp3');
-    p.unlock(true);
+    p = Progress(p.prefs,p.letters,p.clips,output:speaker,service:FakeAccess());
     for (final l in p.letters) {
       p.complete(l, 1);
     }

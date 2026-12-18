@@ -1,3 +1,4 @@
+import 'fake_access.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,7 +90,7 @@ void main(){
     tester.view.devicePixelRatio=1;
     tester.view.physicalSize=const Size(320,640);
     addTearDown(tester.view.reset);
-    final p=(await tester.runAsync(Progress.load))!;
+    final p=(await tester.runAsync(()=>Progress.load(service:FakeAccess())))!;
     p.complete(p.letters.first,3);
     p.complete(p.letters[1],3);
     await tester.pumpWidget(KaGyiApp(p));

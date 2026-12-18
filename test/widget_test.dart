@@ -1,3 +1,4 @@
+import 'fake_access.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ka_gyi/main.dart';
@@ -9,16 +10,16 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test('settings and best stars persist and locked awards are blocked',
       () async {
-    final p = await Progress.load();
+    var p = await Progress.load();
     p.complete(p.letters.last, 3);
     expect(p.completed, isEmpty);
-    p.unlock(true);
+    p = await Progress.load(service:FakeAccess());
     p.sound(false);
     p.language(true);
     p.win();
     p.complete(p.letters.last, 3);
     p.complete(p.letters.last, 1);
-    final copy = await Progress.load();
+    final copy = await Progress.load(service:FakeAccess());
     expect(copy.unlockedAll, isTrue);
     expect(copy.soundEnabled, isFalse);
     expect(copy.locale, 'en');

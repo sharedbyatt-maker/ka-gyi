@@ -61,8 +61,9 @@ void main() {
     await tester.enterText(find.byType(TextField), '$answer');
     await tap(find.text('Open'));
     await tester.pump(const Duration(milliseconds: 500));
-    await tap(find.text('Unlock World 2'));
-    expect(p.unlockedAll, isTrue);
+    expect(find.text('Unlock World 2'),findsNothing);
+    expect(find.text('Ka Gyi Premium'),findsOneWidget);
+    expect(p.unlockedAll, isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

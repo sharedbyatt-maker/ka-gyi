@@ -1,3 +1,4 @@
+import 'fake_access.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ka_gyi/data/progress.dart';
@@ -28,8 +29,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(360, 640);
     addTearDown(tester.view.reset);
-    final p = (await tester.runAsync(Progress.load))!;
-    p.unlock(true);
+    final p = (await tester.runAsync(()=>Progress.load(service:FakeAccess())))!;
     expect(p.letters.first.name, 'ကကြီး');
     expect(p.letters[10].name, 'ဋသန်လျင်းချိတ်');
     expect(p.letters.last.name, 'အ');

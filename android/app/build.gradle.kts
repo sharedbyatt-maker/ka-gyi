@@ -36,6 +36,9 @@ android {
         versionName = flutter.versionName
     }
 
+    if (preview) {
+        packaging { jniLibs.useLegacyPackaging = true }
+    }
     signingConfigs {
         if (!preview && keystore != null) {
             create("upload") {

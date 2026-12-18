@@ -58,9 +58,11 @@ class Report extends StatelessWidget {
         for(int d=today;d>today-7;d--)
           row('${date(d)}${data.day(d).done?" ✓":""}','${data.day(d).writings}',accuracy(data.day(d).correct,data.day(d).attempts)),
         const Divider(),
+        if(p.unlockedAll) ...[
         Text(t('ဗျည်းတစ်လုံးချင်း','By letter'),style:title()),
         Text(t('v1.3 ကစပြီး လေ့ကျင့်မှုတွေကို ဒီစက်မှာပဲ မှတ်ထားပါတယ်။','Activity since v1.3 on this device.')),
         for(final l in p.letters) detail(l),
+        ],
       ]);
   }
 }

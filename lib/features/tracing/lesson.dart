@@ -188,13 +188,22 @@ class _LessonState extends State<Lesson> with TickerProviderStateMixin {
   void finish(int score) {
     timer?.cancel();
     hint = false;
-    final firstWorldWin = l.world == 1 && !p.worldOneDone;
-    final first = p.stars(l) == 0;
-    p.complete(l, score);
-    final milestone = firstWorldWin && p.worldOneDone;
+    final milestone = _award(score);
     final next = l.id < p.letters.length ? p.letters[l.id] : null;
     final atGate = next != null && p.locked(next);
+    _showResult(score, milestone, next, atGate);
+  }
+
+  bool _award(int score) {
+    final wasIncomplete = l.world == 1 && !p.worldOneDone;
+    final first = p.stars(l) == 0;
+    p.complete(l, score);
+    final milestone = wasIncomplete && p.worldOneDone;
     p.celebrate(score, first: first, milestone: milestone);
+    return milestone;
+  }
+
+  void _showResult(int score, bool milestone, Letter? next, bool atGate) {
     showDialog<void>(
         context: context,
         builder: (ctx) => Celebration(
