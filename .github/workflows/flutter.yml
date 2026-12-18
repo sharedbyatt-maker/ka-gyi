@@ -30,6 +30,19 @@ jobs:
       - run: flutter analyze
       - run: flutter test --reporter expanded
       - run: git diff --check
+      - name: Resolve Kotlin dependencies for the Flutter included build
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/flutter-repositories.gradle" <<'GRADLE'
+          beforeSettings { settings ->
+              if (settings.settingsDir.canonicalPath == new File(System.getenv('FLUTTER_ROOT'), 'packages/flutter_tools/gradle').canonicalPath) {
+                  settings.pluginManagement.repositories {
+                      mavenCentral()
+                      gradlePluginPortal()
+                  }
+              }
+          }
+          GRADLE
       - name: Build ARM64 test APK
         env:
           KA_GYI_PREMIUM_PREVIEW: "true"
