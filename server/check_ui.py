@@ -21,20 +21,22 @@ with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
  for w in (1366,390,320):
   page=b.new_page(viewport=dict(width=w,height=900));page.set_default_timeout(9000)
-  page.on('pageerror',lambda e:errors.append(str(e)));page.on('console',lambda m:print(m.text[:140]) if m.type=='error' else None)
+  page.on('pageerror',lambda e:errors.append(str(e)));page.on('console',lambda m:errors.append(m.text[:140]) if m.type=='error' else None)
   page.route('**/*',mock);page.goto('http://localhost/admin.html')
   def shot(s):
    name='screens/'+s+str(w)+'.png'
    page.screenshot(path=name)
    print(s,w,page.evaluate('document.documentElement.scrollWidth'))
    assert page.evaluate("document.documentElement.scrollWidth") <= w
+  page.evaluate('document.fonts.ready')
+  assert page.evaluate("""document.fonts.check('16px KaGyiMyanmar','က')""")
   shot('login')
   page.fill('#key','mock');page.fill('#mfa','234567');page.click('#signin');page.wait_for_selector('#sales')
   shot('main')
   page.click('#all');page.wait_for_selector('#search');shot('pay')
   page.fill('#filter','unknown');page.press('#filter','Enter');page.wait_for_selector('#empty');page.click('#clear')
   page.click('nav [data-page=setup]');page.wait_for_selector('#testMail');page.click('#testMail');page.wait_for_selector('#msg:not(:empty)')
-  page.click('#add');page.fill('[name=email]','test@example.org');page.fill('[name=amount]','12500');page.fill('[name=reference]','TEST-2027');page.check('[name=confirmed]');page.on('dialog',lambda d:d.accept());page.click('#activate');page.wait_for_selector('#editor',state='hidden')
+  page.click('#add');page.fill('[name=email]','test@example.org');page.fill('[name=amount]','12500');page.fill('[name=reference]','WRONG!');assert not page.locator('[name=reference]').evaluate('e=>e.checkValidity()');page.fill('[name=reference]','TEST-2027');page.check('[name=confirmed]');page.on('dialog',lambda d:d.accept());page.click('#activate');page.wait_for_selector('#editor',state='hidden')
   page.click('#exit');page.wait_for_selector('#login');assert page.locator('tbody tr').count()==0
   page.close()
  b.close()

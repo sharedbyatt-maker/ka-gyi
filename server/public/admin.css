@@ -76,3 +76,7 @@ td:before{content:attr(data-title);color:var(--sub);flex:none}#auth{padding:30px
 article{padding:16px}.between{flex-wrap:wrap}#ledger>.between,#search{padding:14px}#search{padding-top:0;margin:0}
 footer{flex-wrap:wrap}h2{font-size:16px}#pager{flex-wrap:wrap}.day:first-child em{left:0}.day:last-child em{right:0}
 }
+@font-face{font-family:KaGyiMyanmar;src:url("/myanmar.woff") format("woff");font-display:swap;unicode-range:U+1000-109F}
+body,.brand b{font-family:KaGyiMyanmar,"Segoe UI",system-ui,sans-serif}
+.metric .between{flex-wrap:nowrap}.metric i{flex-shrink:0}
+@media(max-width:370px){.brand{font-size:18px}.brand b{width:33px;height:33px}.timer{margin-right:2px}.title{flex-wrap:wrap}#exit{font-size:12px;padding:8px}.timer svg,nav svg{display:none}.metric strong{font-size:18px}.metric .between{min-height:38px}.metric{padding:10px}}

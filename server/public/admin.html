@@ -59,7 +59,7 @@
 <form id="create"><label>Parent email<input name="email" type="email" required maxlength="254" autocomplete="off"></label>
 <label>Payment method<select name="provider"><option>KBZPay</option><option>WavePay</option></select></label>
 <label>Amount · MMK<input name="amount" type="number" min="1" max="100000000" required></label>
-<label>Transaction ID<input name="reference" pattern="[0-9A-Za-z\\-]{5,64}" required autocomplete="off"></label>
+<label>Transaction ID<input name="reference" pattern="[0-9A-Za-z\-]{5,64}" required autocomplete="off"></label>
 <label class="check"><input type="checkbox" name="confirmed" required> ငွေဝင်ကြောင်း စစ်ပြီးပါပြီ</label>
 <button id="activate" disabled>Activate access</button><output id="formMessage"></output></form></dialog>
 <output id="msg" role="status"></output>
