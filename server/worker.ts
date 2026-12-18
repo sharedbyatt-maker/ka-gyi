@@ -2,14 +2,25 @@ import {base64,encode,receipt,verifyPlay} from "./play.ts";
 
 type Env = {
   SALES_ENABLED?:string, DB:D1Database, ASSETS:Fetcher, ADMIN_KEY:string, ADMIN_TOTP:string,
-  OTP_SECRET:string, RESEND_KEY:string, MAIL_FROM:string,
+  OTP_SECRET:string, BREVO_API_KEY?:string, RESEND_KEY:string, MAIL_FROM:string,
   PLAY_CREDENTIALS:string, SIGNING_KEY:string
 };
 function ready(e:Env){
-  const mail=Boolean(e.RESEND_KEY && e.MAIL_FROM && e.OTP_SECRET?.length>=32);
+  const mail=Boolean((e.BREVO_API_KEY ? /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(e.MAIL_FROM||"") : e.RESEND_KEY && e.MAIL_FROM) && e.OTP_SECRET?.length>=32);
   const signing=Boolean(e.SIGNING_KEY?.includes("BEGIN PRIVATE KEY"));
   const play=Boolean(e.PLAY_CREDENTIALS && signing);
-  return {mail,signing,play,sales:mail && signing && e.SALES_ENABLED==="true"};
+  return {mail,signing,play,provider:e.BREVO_API_KEY?"Brevo":e.RESEND_KEY?"Resend":"",sales:mail && signing && e.SALES_ENABLED==="true"};
+}
+async function sendEmail(e:Env,email:string,subject:string,text:string){
+  const brevo=Boolean(e.BREVO_API_KEY);
+  const headers=new Headers({"Content-Type":"application/json"});
+  if(brevo)headers.set("api-key",e.BREVO_API_KEY!);
+  else headers.set("Authorization","Bearer "+e.RESEND_KEY);
+  const body=brevo?{sender:{name:"Ka Gyi",email:e.MAIL_FROM},to:[{email}],subject,textContent:text}:
+    {from:e.MAIL_FROM,to:[email],subject,text};
+  const result=await fetch(brevo?"https://api.brevo.com/v3/smtp/email":"https://api.resend.com/emails",
+    {method:"POST",redirect:"error",headers,body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+  return result.ok;
 }
 const now = () => Math.floor(Date.now()/1000);
 const digest = async (s:string) => base64(await crypto.subtle.digest("SHA-256",encode(s)));
@@ -100,10 +111,26 @@ async function api(req:Request, e:Env, path:string){
     }
     if(path==="admin/list"){
       const offset=Math.max(0,parseInt(b.offset)||0);
-      const rows=await sql("SELECT * FROM sales WHERE (?='' OR email=? OR reference=?) ORDER BY created DESC,id LIMIT 100 OFFSET ?",email,email,email.toUpperCase(),offset).all();
+      const provider=["KBZPay","WavePay"].includes(b.provider)?b.provider:"";
+      const status=b.status==="active"?1:b.status==="revoked"?0:-1;
+      const rows=await sql(`SELECT * FROM sales WHERE (?='' OR email=? OR reference=?)
+        AND (?='' OR provider=?) AND (?=-1 OR active=?) ORDER BY created DESC,id LIMIT 101 OFFSET ?`,
+        email,email,email.toUpperCase(),provider,provider,status,status,offset).all();
+      const daily=await sql(`SELECT date(created,'unixepoch','+390 minutes') AS day, SUM(amount) AS amount
+        FROM sales WHERE active=1 AND created>=unixepoch('now','+390 minutes','start of day','-6 days','-390 minutes')
+        GROUP BY day ORDER BY day`).all();
+      const methods=await sql("SELECT provider,COUNT(*) AS count,SUM(amount) AS amount FROM sales WHERE active=1 GROUP BY provider").all();
       const totals=await db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(amount),0) AS total, COALESCE(SUM(CASE WHEN date(created,'unixepoch','+390 minutes')=date('now','+390 minutes') THEN amount ELSE 0 END),0) AS today FROM sales WHERE active=1").first();
       const play=await db.prepare("SELECT COUNT(*) AS count FROM purchases WHERE active=1").first();
-      return response({rows:rows.results,totals,play,configuration:ready(e)});
+      return response({rows:rows.results.slice(0,100),more:rows.results.length>100,totals,play,
+        daily:daily.results,methods:methods.results,now:time,configuration:ready(e)});
+    }
+    if(path==="admin/test-mail"){
+      if(!ready(e).mail)return fail("mailOffline",503);
+      if(!await limit("test-mail",3,900))return fail("slow",429);
+      const target=e.BREVO_API_KEY?e.MAIL_FROM:e.MAIL_FROM.match(/<([^>]+)>/)?.[1]||e.MAIL_FROM;
+      const ok=await sendEmail(e,target,"Ka Gyi · Email test","Your Ka Gyi admin requested this delivery test. No login code or action is required.").catch(()=>false);
+      return ok?response({ok:true}):fail("mailFailed",502);
     }
     return fail("missing",404);
   }
@@ -120,11 +147,12 @@ async function api(req:Request, e:Env, path:string){
       if(account){
         const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
         await sql("INSERT OR REPLACE INTO challenges VALUES(?,?,?,0)",email,await hash(code),time+600).run();
-        const sent=await fetch("https://api.resend.com/emails",{method:"POST",headers:{
-          Authorization:"Bearer "+e.RESEND_KEY,"Content-Type":"application/json"
-        },body:JSON.stringify({from:e.MAIL_FROM,to:[email],subject:"Ka Gyi • "+purpose,
-          text:"Ka Gyi "+purpose+" code: "+code+". Valid for 10 minutes. Never share this code."})});
-        if(!sent.ok)console.error("Mail delivery failed",sent.status);
+        const sent=await sendEmail(e,email,"Ka Gyi • "+purpose,
+          "Ka Gyi "+purpose+" code: "+code+". Valid for 10 minutes. Never share this code.").catch(()=>false);
+        if(!sent){
+          await sql("DELETE FROM challenges WHERE email=? AND digest=?",email,await hash(code)).run();
+          console.error("Mail delivery failed");
+        }
       }
       return response({ok:true});
     }

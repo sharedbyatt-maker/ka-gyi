@@ -1,20 +1,66 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ka Gyi · Sales</title><link rel="stylesheet" href="/style.css">
-<header>Ka Gyi · အရောင်းစာရင်း <button id="exit">Sign out</button></header>
-<section id="login"><label>Admin key <input id="key" type="password" autocomplete="off"></label>
-<label>Authenticator code <input id="mfa" inputmode="numeric" maxlength="6" autocomplete="off"></label>
-<button id="signin">Sign in</button><small> 15 minute session. Each code works once.</small></section>
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ka Gyi · Merchant console</title><link rel="stylesheet" href="/admin.css">
+</head><body>
+<section id="login">
+ <div class="welcome">
+  <div class="brand"><b>က</b> Ka Gyi</div>
+  <div><small>MERCHANT CONSOLE</small><h1 lang="my">အရောင်းစီမံခန့်ခွဲမှု</h1>
+  <p>Manage payments and lifetime access for Ka Gyi families.</p></div>
+  <img src="/learn.svg" alt="">
+ </div>
+ <form id="auth">
+  <i data-icon="lock"></i><h1>Welcome back</h1><p>Sign in to your admin account.</p>
+  <label>Admin key<input id="key" type="password" required autocomplete="off" placeholder="Enter your admin key"></label>
+  <label>Authenticator code<input id="mfa" inputmode="numeric" pattern="[0-9]{6}" required maxlength="6" autocomplete="off" placeholder="6-digit code"></label>
+  <button id="signin">Sign in <i data-icon="arrow"></i></button>
+  <p class="note">Each code works once. Sessions last 15 minutes.</p>
+ </form>
+</section>
+<main hidden id="sales">
+<header><div class="wrap bar">
+ <div class="brand"><b>က</b> Ka Gyi</div>
+ <nav><button data-page="overview"><i data-icon="grid"></i>Overview</button><button data-page="payments"><i data-icon="wallet"></i>Payments</button><button data-page="setup"><i data-icon="sliders"></i>Setup</button></nav>
+ <span class="timer"><i data-icon="clock"></i><span id="remaining"></span></span>
+ <button class="light" id="exit" aria-label="Sign out"><i data-icon="exit"></i> Sign out</button>
+</div></header>
+<div class="wrap content">
+ <div class="title"><div><small id="subtitle">အရောင်းစာရင်း</small><h1 id="heading">Sales overview</h1></div>
+ <div class="tools"><button id="refresh" class="light" title="Refresh" aria-label="Refresh"><i data-icon="refresh"></i></button>
+ <button id="add" disabled><i data-icon="plus"></i>New sale</button></div></div>
+ <div id="notice"><span id="configuration"></span><button id="review" class="plain">Review setup <i data-icon="arrow"></i></button></div>
+ <section id="overview">
+  <div id="totals"></div>
+  <div class="analysis">
+   <article><div class="between"><h2>Local revenue</h2><span class="muted" id="range"></span></div>
+    <div id="sum"></div><div id="chart"></div><div id="noChart" hidden>No active payments this week</div>
+   </article>
+   <article><h2>Payment methods</h2><p>All active local sales</p><div id="methods"></div></article>
+  </div>
+ </section>
+ <section id="ledger">
+  <div class="between"><h2 id="ledgerTitle">Recent payments</h2><button id="all" class="plain">View all <i data-icon="arrow"></i></button>
+  <button id="csv" class="light" hidden><i data-icon="download"></i>Export page</button></div>
+  <form id="search" hidden><input id="filter" placeholder="Exact email or transaction ID" aria-label="Exact email or transaction ID">
+  <select id="method" aria-label="Method"><option value="">All methods</option><option>KBZPay</option><option>WavePay</option></select>
+  <select id="status" aria-label="Status"><option value="">All statuses</option><option value="active">Active</option><option value="revoked">Revoked</option></select>
+  <button>Search</button><button type="button" class="light" id="clear">Clear</button></form>
+  <table><thead><tr><th>Date · MMT</th><th>Parent email</th><th>Method</th><th>Transaction ID</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead><tbody></tbody></table>
+  <div id="empty" hidden><i data-icon="wallet"></i><h3>No payments yet</h3><p>Recorded payments will appear here.</p></div>
+  <div id="pager" hidden><span id="page"></span><button class="light" id="prev">Previous</button><button class="light" id="next">Next</button></div>
+ </section>
+ <section id="setup" hidden>
+  <article><h2>Service configuration</h2><p>These indicators show settings, not delivery or purchase verification.</p><div id="services"></div></article>
+  <article><h2>Test email delivery</h2><p id="instructions"></p><button id="testMail" disabled>Send test to sender</button></article>
+ </section>
+ <footer>Ka Gyi · Merchant console <span id="updated"></span></footer>
+</div></main>
+<dialog id="editor" aria-labelledby="dialogTitle"><div class="between"><h2 id="dialogTitle">Activate lifetime access</h2><button id="close" class="light" aria-label="Close">✕</button></div>
+<form id="create"><label>Parent email<input name="email" type="email" required maxlength="254" autocomplete="off"></label>
+<label>Payment method<select name="provider"><option>KBZPay</option><option>WavePay</option></select></label>
+<label>Amount · MMK<input name="amount" type="number" min="1" max="100000000" required></label>
+<label>Transaction ID<input name="reference" pattern="[0-9A-Za-z\\-]{5,64}" required autocomplete="off"></label>
+<label class="check"><input type="checkbox" name="confirmed" required> ငွေဝင်ကြောင်း စစ်ပြီးပါပြီ</label>
+<button id="activate" disabled>Activate access</button><output id="formMessage"></output></form></dialog>
 <output id="msg" role="status"></output>
-<main hidden id="sales"><button id="refresh">Refresh sales</button> <small id="remaining"></small><div id="totals"></div>
-<section><p id="configuration" role="status"></p><h2>Activate lifetime access</h2>
-<form id="create"><input name="email" type="email" placeholder="Parent email" required>
-<select name="provider"><option>KBZPay</option><option>WavePay</option></select>
-<input name="amount" type="number" min="1" placeholder="MMK" required>
-<input name="reference" placeholder="Transaction ID" minlength="5" required>
-<label><input type="checkbox" name="confirmed" required> ငွေဝင်ကြောင်း စစ်ပြီးပါပြီ</label>
-<button id="activate" disabled>Activate</button></form></section>
-<section><h2>Local payments</h2>
-<form id="search"><input id="filter" placeholder="Exact email or payment ID"><button>Search</button></form>
-<div class="scroll"><table><thead><tr><th>Date</th><th>Parent</th><th>Method</th><th>Reference</th><th>MMK</th><th>Access</th><th>Devices</th></tr></thead><tbody></tbody></table></div>
-<button id="prev">Back</button> <button id="next">Next</button> <button id="csv">CSV · current page</button></section>
-</main><script src="/admin.js"></script>
+<script src="/admin.js"></script></body></html>

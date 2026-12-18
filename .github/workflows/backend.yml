@@ -21,3 +21,14 @@ jobs:
         working-directory: server
       - run: node deploy.mjs --check
         working-directory: server
+      - name: Exercise merchant console with synthetic data
+        run: |
+          python3 -m venv "$RUNNER_TEMP/console"
+          "$RUNNER_TEMP/console/bin/pip" install playwright==1.55.0
+          "$RUNNER_TEMP/console/bin/python" server/check_ui.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: merchant-console-preview
+          path: screens/
+          retention-days: 3
