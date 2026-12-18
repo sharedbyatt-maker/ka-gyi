@@ -33,3 +33,16 @@ CREATE TRIGGER approve_pair AFTER UPDATE OF approved ON pairing WHEN NEW.approve
  DELETE FROM pairing WHERE code=NEW.code;
 END;
 ALTER TABLE sales ADD COLUMN deletion_requested INTEGER;
+-- A deletion request is not a revocation. Record the two separately.
+DROP TRIGGER changed;
+CREATE TRIGGER changed AFTER UPDATE OF email,active ON sales
+WHEN OLD.email IS NOT NEW.email OR OLD.active<>NEW.active
+BEGIN
+ INSERT INTO audit(sale_id,action,created)
+ VALUES(NEW.id,CASE WHEN NEW.email IS NULL THEN 'erased' ELSE 'revoked' END,unixepoch());
+END;
+CREATE TRIGGER deletion_review AFTER UPDATE OF deletion_requested ON sales
+WHEN OLD.deletion_requested IS NULL AND NEW.deletion_requested IS NOT NULL
+BEGIN
+ INSERT INTO audit(sale_id,action,created) VALUES(NEW.id,'deletion-requested',unixepoch());
+END;

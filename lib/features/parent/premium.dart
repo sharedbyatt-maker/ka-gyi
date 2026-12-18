@@ -98,7 +98,7 @@ class _PremiumPanelState extends State<PremiumPanel>{
           Wrap(alignment:WrapAlignment.center,children:[
             TextButton(onPressed:()async{
               await Clipboard.setData(ClipboardData(text:a.pairCode));
-              if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(t('ကုဒ်ကူးပြီးပါပြီ','Code copied'))));
+              if(context.mounted) {ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(t('ကုဒ်ကူးပြီးပါပြီ','Code copied'))));}
             },child:Text(t('ကုဒ်ကူးရန်','Copy code'),style:title(14,paper))),
             TextButton(onPressed:a.busy?null:()=>a.perform('pair-status'),child:Text(t('ပြန်စစ်ရန်','Check status'),style:title(14,paper))),
             TextButton(onPressed:a.busy?null:()=>a.perform('cancel-pair'),child:Text(t('ကုဒ်ပယ်ဖျက်ရန်','Cancel request'),style:title(14,paper))),
@@ -169,7 +169,7 @@ Future<void> requestDeletion(BuildContext context,Progress p)async{
   content:Text(t('ပိုင်ရှင်အတည်ပြုပြီးလျှင် အီးမေးလ်နှင့် မိသားစုစက်အားလုံး၏ အသုံးပြုခွင့်ကို အပြီးဖျက်မည်။ အရောင်းမှတ်တမ်းနှင့် Play ဝယ်ယူမှု ကျန်ပါမည်။','After owner verification, remove the email and parent access on all devices. Accounting records and Play purchases remain.')),
   actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(t('မလုပ်တော့ပါ','Cancel'))),
   FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(t('တောင်းဆိုမယ်','Request deletion')))]));
- if(ok==true && context.mounted)await p.access.perform('request-erase');
+ if(ok==true && context.mounted) {await p.access.perform('request-erase');}
 }
 
 class FamilyPanel extends StatelessWidget{

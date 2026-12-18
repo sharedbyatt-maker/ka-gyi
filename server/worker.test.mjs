@@ -258,6 +258,8 @@ test("manual sale requires admin, matching email, device secret and one-use code
  assert.equal((await approve(4,409)).error,"deviceLimit");
  assert.equal((await call("admin/list",{email})).rows[0].devices,3);
  await call("request-erase",{token:p.token});
+ assert.equal(db.prepare("SELECT action FROM audit WHERE sale_id=? ORDER BY id DESC LIMIT 1").get(sale.id).action,"deletion-requested");
+ assert.equal((await call("refresh",{token:p.token})).state,"active");
  await call("admin/erase",{id:sale.id,email,confirmed:true});
  assert.equal((await call("refresh",{token:p.token})).state,"revoked");
  assert.equal(db.prepare("SELECT email FROM sales WHERE id=?").get(sale.id).email,null);
