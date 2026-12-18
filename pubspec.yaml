@@ -1,7 +1,7 @@
 name: ka_gyi
 description: Offline Myanmar handwriting and early literacy for children.
 publish_to: none
-version: 1.3.0+5
+version: 1.4.0+6
 environment:
   sdk: ^3.6.0
 dependencies:
