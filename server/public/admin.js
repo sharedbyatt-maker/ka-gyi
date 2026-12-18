@@ -1,12 +1,39 @@
 const el=id=>document.getElementById(id);
-let offset=0, rows=[],busy=false;
-let session="",timer,expires=0;
+const paths={
+ lock:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
+ arrow:"M4 12h16m-6-6 6 6-6 6",grid:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+ wallet:"M20 8H5a2 2 0 0 1 0-4h13v4M3 6v12a2 2 0 0 0 2 2h15V8m0 4h-5v4h5",
+ sliders:"M4 6h7m4 0h5M4 17h3m4 0h9M11 4h4v4h-4zM7 15h4v4H7z",
+ clock:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+ exit:"M10 4H4v16h6M10 12h11m-5-5 5 5-5 5",refresh:"M20 10a8 8 0 1 0-1 6M20 4v6h-6",
+ plus:"M12 4v16M4 12h16",download:"M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
+ chart:"M4 20V10m8 10V4m8 16v-7",play:"M5 3v18l15-9z",check:"M4 12l5 5L20 6"
+};
+function icon(name){
+ const i=document.createElement('i');
+ i.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
+ return i;
+}
+document.querySelectorAll('[data-icon]').forEach(i=>i.replaceWith(icon(i.dataset.icon)));
+let offset=0,rows=[],busy=false,session="",timer,expires=0,toast,page="overview",query={};
+const money=n=>Number(n).toLocaleString("en-US");
+const when=(date,options)=>new Date(date).toLocaleString("en-GB",{timeZone:"Asia/Yangon",...options});
+const dayLabel=date=>when(date,{day:"numeric",month:"short"});
+const hhmm=date=>when(date,{hour:"2-digit",minute:"2-digit"});
+function message(text){
+ clearTimeout(toast);
+ el("msg").textContent=text||"";
+ if(el("editor").open)el("formMessage").textContent=text||"";
+ if(text)toast=setTimeout(()=>el("msg").textContent="",6500);
+}
 function lock(){
- session="";clearInterval(timer);rows=[];offset=0;
- el("key").value="";el("mfa").value="";el("filter").value="";
- el("sales").hidden=true;el("login").hidden=false;
- document.querySelector("tbody").replaceChildren();el("totals").replaceChildren();
- el("create").reset();
+ session="";clearInterval(timer);rows=[];offset=0;query={};page="overview";
+ el("editor").close();el("sales").hidden=true;el("login").hidden=false;
+ for(const id of ["auth","search","create"])el(id).reset();
+ for(const id of ["totals","methods","chart","sum","services","updated","formMessage","remaining"])el(id).replaceChildren();
+ document.querySelector("tbody").replaceChildren();
+ el("add").disabled=el("activate").disabled=el("testMail").disabled=true;
+ message("");
 }
 async function request(path,data){
  const headers={"Content-Type":"application/json",Authorization:"Bearer "+session};
@@ -19,86 +46,135 @@ async function request(path,data){
  if(!res.ok){
    if(res.status===403 && path!=="login")lock();
    throw Error(({denied:"Sign in with the current code",used:"Code already used. Wait for a new code.",
-    slow:"Too many attempts. Try again later.",duplicate:"Already recorded. Check the transaction ID."})[result.error]||"Request failed");
+    slow:"Too many attempts. Try again later.",mailFailed:"Delivery request failed. Check the sender and provider key.",mailOffline:"Email is not configured.",salesDisabled:"Sales are paused.",duplicate:"Already recorded. Check the transaction ID."})[result.error]||"Request failed");
  }
  if(path!=="login" && (session==="" || headers.Authorization!=="Bearer "+session))throw Error("Session ended");
  return result;
 }
 async function run(fn){
  if(busy)return;
- busy=true;
- el("msg").textContent="Working…";
- try{el("msg").textContent=(await fn())||"Updated"}
- catch(err){el("msg").textContent=err.message}
- finally{busy=false}
+ busy=true;message("");document.body.setAttribute("aria-busy","true");
+ try{const result=await fn();if(result)message(result)}
+ catch(e){message(e.message)}
+ finally{busy=false;document.body.removeAttribute("aria-busy")}
 }
 async function update(path,data,success){
  let result;
  try{result=await request(path,data)}
  catch(e){
-   if(e instanceof TypeError || e instanceof SyntaxError)return "Result unknown. Check the transaction before retrying.";
-   throw e;
+  if(e instanceof TypeError||e instanceof SyntaxError)return "Result unknown. Check the transaction before retrying.";
+  throw e;
  }
- if(path==="sale"){el("create").reset();el("filter").value="";offset=0}
+ if(path==="sale"){el("editor").close();el("create").reset();el("search").reset()}
  const text=success+(result.removed===undefined?"":" "+result.removed);
- try{await list();return text}
+ try{if(path==="sale")await list("payments",0,{});else await list();return text}
  catch{return text+". Refresh failed. Do not submit again."}
 }
-function cell(tag,text){const c=document.createElement(tag);c.textContent=text;return c}
-async function list(){
- const v=await request("list",{email:el("filter").value,offset});
- el("sales").hidden=false;
- const cfg=v.configuration;
- el("activate").disabled=!cfg.sales;
- el("configuration").textContent=[
-   cfg.sales?"Sales enabled":"Sales paused",
-   "Email: "+(cfg.mail?"configured":"not configured"),
-   "Signing: "+(cfg.signing?"configured":"not configured"),
-   "Play: "+(cfg.play?"configured":"not configured")
- ].join(" · ");
- el("totals").replaceChildren(...[["Today · MMK",v.totals.today],["Active sales · MMK",v.totals.total],["Local sales · active",v.totals.count],["Play · last verified",v.play.count]].map(([label,value])=>{
- const box=cell("div",label);box.append(cell("strong",value.toLocaleString()));return box;
+function cell(tag,text,cls=""){const c=document.createElement(tag);c.textContent=text;c.className=cls;return c}
+function renderOverview(v){
+ const metrics=[["Today",v.totals.today,"wallet"],["Total revenue",v.totals.total,"chart"],["Active local sales",v.totals.count,"check"],["Verified Play orders",v.play.count,"play"]];
+ el("totals").replaceChildren(...metrics.map(([title,value,symbol],idx)=>{
+  const box=cell("div","","metric"),label=cell("div",title,"between"),n=cell("strong",money(value));
+  label.append(icon(symbol));if(idx<2)n.append(cell("small","MMK"));box.append(label,n);return box;
  }));
- rows=v.rows.map(s=>[new Date(s.created*1000).toISOString(),s.email||"Deleted",s.provider,s.reference,s.amount,s.active?"Active":"Revoked"]);
- document.querySelector("tbody").replaceChildren(...rows.map((row,i)=>{
- const tr=document.createElement("tr");tr.append(...row.map(x=>cell("td",x)));
- if(v.rows[i].active){
- const button=cell("button","Revoke");button.className="danger";
- button.onclick=()=>{if(confirm("Revoke "+row[3]+" for "+row[1]+"?"))run(()=>update("revoke",{id:v.rows[i].id},"Revoked"))};
- tr.lastChild.replaceChildren(button);
- const reset=cell("button","Reset devices");
- reset.onclick=()=>{if(confirm("Sign out every parent device for "+row[1]+"?"))run(()=>update("reset",{id:v.rows[i].id},"Devices removed:"))};
- const td=cell("td","");td.append(reset);tr.append(td);
- }
- return tr;
+ const days=Array.from({length:7},(_,i)=>(v.now-(6-i)*86400)*1000);
+ const amounts=days.map(d=>v.daily.find(x=>x.day===new Date(d+23400000).toISOString().slice(0,10))?.amount||0);
+ const peak=Math.max(...amounts);
+ el("range").textContent=dayLabel(days[0])+" – "+dayLabel(days[6])+" · MMT";
+ el("sum").textContent=money(amounts.reduce((a,b)=>a+b,0));el("sum").append(cell("small","MMK"));
+ el("noChart").hidden=peak>0;
+ el("chart").replaceChildren(...days.map((d,i)=>{
+  const holder=cell("div","","day"),bar=cell("div","","barValue"),tip=money(amounts[i])+" MMK";
+  bar.style.height=(peak?amounts[i]/peak*86:0)+"%";holder.tabIndex=0;
+  holder.setAttribute("aria-label",dayLabel(d)+" "+tip);
+  holder.append(bar,cell("span",when(d,{weekday:"short"})),cell("em",tip));return holder;
  }));
- el("prev").disabled=!offset;el("next").disabled=rows.length<100;
+ el("methods").replaceChildren(...["KBZPay","WavePay"].map(name=>{
+  const m=v.methods.find(x=>x.provider===name)||{count:0,amount:0};
+  const pct=v.totals.total?Math.round(100*m.amount/v.totals.total):0;
+  const box=cell("div","","method"),row=cell("div",name,"between"),track=cell("div","","track"),bar=cell("div","");
+  row.append(cell("strong",money(m.amount)+" MMK"));bar.style.width=pct+"%";track.append(bar);
+  box.append(row,track,cell("small",money(m.count)+" payments · "+pct+"% of revenue"));return box;
+ }));
 }
-el("refresh").onclick=()=>run(list);
-el("signin").onclick=()=>run(async()=>{
- const result=await request("login",{});
- session=result.token;expires=Date.now()+result.ttl*1000;
- el("key").value="";el("mfa").value="";
- el("sales").hidden=false;el("login").hidden=true;
- timer=setInterval(()=>{
-   const left=Math.ceil((expires-Date.now())/1000);
-   if(left<=0){lock();el("msg").textContent="Session ended";return}
-   el("remaining").textContent="Session · "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0");
- },1000);
- await list();
-});
-el("exit").onclick=()=>{
- if(session)request("logout",{}).catch(()=>{});
- lock();el("msg").textContent="Signed out locally";
+function config(cfg){
+ el("add").disabled=el("activate").disabled=!cfg.sales;
+ el("notice").hidden=cfg.sales||page==="setup";
+ el("configuration").textContent=cfg.mail?"Sales paused · New activations are disabled.":"Sales paused · Set up email delivery before activation.";
+ const services=[["Manual sales",cfg.sales,"Enabled","Paused"],["Email OTP"+(cfg.provider?" · "+cfg.provider:""),cfg.mail],["Receipt signing",cfg.signing],["Google Play",cfg.play]];
+ el("services").replaceChildren(...services.map(([label,on,yes="Configured",no="Not configured"])=>{
+   const item=cell("div",label,"service");item.append(cell("span",on?yes:no,on?"badge good":"badge off"));return item;
+ }));
+ el("instructions").textContent=cfg.mail?"Send a test to the configured sender address. Check the inbox and spam folder before accepting orders.":"Add BREVO_API_KEY and MAIL_FROM under Cloudflare runtime secrets. Use the email address verified in Brevo.";
+ el("testMail").disabled=!cfg.mail;
+}
+function renderRow(s,i){
+ const tr=cell("tr",""),date=s.created*1000;
+ const fields=[dayLabel(date)+" "+new Date(date+23400000).getUTCFullYear()+" · "+hhmm(date),s.email||"Deleted",s.provider,s.reference,money(s.amount)+" MMK","",""];
+ const heads=document.querySelectorAll("th");
+ const cells=fields.map((text,j)=>{const item=cell("td",text);item.dataset.title=heads[j].textContent;return item});
+ cells[5].append(cell("span",s.active?"Active":"Revoked",s.active?"badge good":"badge"));
+ if(s.active){
+  const tools=cell("div",""),revoke=cell("button","Revoke","danger"),reset=cell("button","Reset devices","light");
+  revoke.onclick=()=>{if(confirm("Revoke "+s.reference+" for "+s.email+"?"))run(()=>update("revoke",{id:s.id},"Revoked"))};
+  reset.onclick=()=>{if(confirm("Sign out every parent device for "+s.email+"?"))run(()=>update("reset",{id:s.id},"Devices removed:"))};
+  tools.append(reset,revoke);cells[6].append(tools);
+ }else cells[6].textContent="—";
+ tr.append(...cells);return tr;
+}
+async function list(target=page,start=offset,filters=query){
+ const v=await request("list",{...filters,offset:start});
+ const overview=target==="overview",payments=target==="payments";
+ page=target;offset=start;query=filters;
+ document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
+ el("heading").textContent=overview?"Sales overview":payments?"Local payments":"Service setup";
+ el("subtitle").textContent=overview?"အရောင်းစာရင်း":payments?"ငွေပေးချေမှုမှတ်တမ်း":"စနစ်ဆက်တင်များ";
+ el("overview").hidden=!overview;el("ledger").hidden=page==="setup";el("setup").hidden=page!=="setup";
+ el("all").hidden=!overview;el("ledgerTitle").textContent=overview?"Recent payments":"Transactions";
+ for(const id of ["csv","search","pager"])el(id).hidden=!payments;
+ el("filter").value=query.email||"";el("method").value=query.provider||"";el("status").value=query.status||"";
+ config(v.configuration);renderOverview(v);
+ rows=v.rows.map(s=>[new Date(s.created*1000).toISOString(),s.email||"Deleted",s.provider,s.reference,s.amount,s.active?"Active":"Revoked"]);
+ document.querySelector("tbody").replaceChildren(...v.rows.slice(0,overview?5:100).map(renderRow));
+ el("empty").hidden=!!rows.length;el("empty").querySelector("h3").textContent=payments?"No matching payments":"No payments yet";
+ el("empty").querySelector("p").textContent=payments?"Try clearing the filters.":"Recorded payments will appear here.";
+ el("page").textContent="Page "+(offset/100+1)+" · "+rows.length+" records";
+ el("prev").disabled=!offset;el("next").disabled=!v.more;el("csv").disabled=!rows.length;
+ el("updated").textContent="Updated "+hhmm(v.now*1000)+" MMT";
+}
+function navigate(target){run(async()=>{await list(target,0,{});window.scrollTo(0,0)})}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>navigate(b.dataset.page));
+el("all").onclick=()=>navigate("payments");el("review").onclick=()=>navigate("setup");
+el("refresh").onclick=()=>run(async()=>{await list();return "Sales refreshed"});
+el("testMail").onclick=()=>run(async()=>{await request("test-mail",{});return "Test accepted by the provider. Check your inbox."});
+function tick(){
+ const left=Math.ceil((expires-Date.now())/1000);
+ if(left<=0){lock();message("Session ended");return}
+ el("remaining").textContent=Math.floor(left/60)+":"+String(left%60).padStart(2,"0");
+}
+el("auth").onsubmit=e=>{
+ e.preventDefault();run(async()=>{
+  const result=await request("login",{});
+  session=result.token;expires=Date.now()+result.ttl*1000;
+  el("auth").reset();el("login").hidden=true;
+  timer=setInterval(tick,1000);tick();
+  try{await list()}catch(err){lock();throw err}
+  if(session)el("sales").hidden=false;
+ });
 };
+el("exit").onclick=()=>{if(session)request("logout",{}).catch(()=>{});lock();message("Signed out locally")};
 window.addEventListener("pagehide",lock);
-el("next").onclick=()=>run(()=>{offset+=100;return list()});
-el("prev").onclick=()=>run(()=>{offset=Math.max(0,offset-100);return list()});
+document.addEventListener("visibilitychange",()=>{if(session)tick()});
+el("next").onclick=()=>run(()=>list(page,offset+100));
+el("prev").onclick=()=>run(()=>list(page,Math.max(0,offset-100)));
+el("add").onclick=()=>{if(!busy){el("formMessage").textContent="";el("editor").showModal()}};
+el("close").onclick=()=>el("editor").close();
 el("create").onsubmit=e=>{
  e.preventDefault();const data=Object.fromEntries(new FormData(e.target));data.amount=Number(data.amount);data.confirmed=data.confirmed==="on";
- if(confirm("Activate "+data.email+" for "+data.amount+" MMK?"))run(()=>update("sale",data,"Sale saved"));
+ if(confirm("Activate "+data.email+" for "+money(data.amount)+" MMK via "+data.provider+" · "+data.reference+"?"))run(()=>update("sale",data,"Sale saved"));
 };
-el("search").onsubmit=e=>{e.preventDefault();offset=0;run(list)};
+el("search").onsubmit=e=>{e.preventDefault();run(()=>list("payments",0,{email:el("filter").value.trim(),provider:el("method").value,status:el("status").value}))};
+el("clear").onclick=()=>navigate("payments");
 el("csv").onclick=()=>{
  const csv=[["UTC","Parent","Method","Transaction","MMK","Status"],...rows].map(row=>row.map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(",")).join("\r\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv"}));

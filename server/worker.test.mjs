@@ -198,3 +198,34 @@ test("D1 cleans bounded batches without cron and keeps active access", async()=>
  db.exec("DROP TRIGGER prune_expired");
  assert.equal((await health()).status,503);
 });
+test("Brevo routes OTP and limits admin test mail to the configured sender",async()=>{
+ const previous=globalThis.fetch;
+ const messages=[];
+ env.BREVO_API_KEY="test-only";env.MAIL_FROM="owner@example.org";
+ let fail=false;
+ globalThis.fetch=async(url,opts)=>{
+  assert.equal(url,"https://api.brevo.com/v3/smtp/email");
+  assert.equal(opts.headers.get("api-key"),"test-only");
+  messages.push(JSON.parse(opts.body));return new Response(null,{status:fail?400:201});
+ };
+ try{
+  clock+=3600;
+  await login();
+  await call("admin/test-mail",{},403,false);
+  await call("admin/test-mail",{email:"ignored@example.org"});
+  assert.equal(messages[0].to[0].email,env.MAIL_FROM);
+  const sale=await call("admin/sale",{email:"brevo@example.org",provider:"WavePay",reference:"BREVO-1",confirmed:true,amount:4789});
+  const view=await call("admin/list",{email:"BREVO-1",provider:"WavePay",status:"active"});
+  assert.equal(view.rows[0].id,sale.id);
+  assert.equal(view.configuration.provider,"Brevo");
+  assert.ok(view.methods.some(m=>m.provider==="WavePay" && m.amount>=4789));
+  assert.equal((await call("admin/list",{email:"BREVO-1",provider:"KBZPay"})).rows.length,0);
+  await call("otp",{email:"brevo@example.org"});
+  assert.equal(messages[1].to[0].email,"brevo@example.org");
+  assert.match(messages[1].textContent,/\d{6}/);
+  fail=true;
+  await call("otp",{email:"brevo@example.org"});
+  assert.equal(db.prepare("SELECT 1 FROM challenges WHERE email='brevo@example.org'").get(),undefined);
+  await call("admin/test-mail",{},502);
+ }finally{globalThis.fetch=previous;delete env.BREVO_API_KEY;env.MAIL_FROM="test@example.org"}
+});
