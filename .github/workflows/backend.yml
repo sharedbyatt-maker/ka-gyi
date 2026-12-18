@@ -1,0 +1,20 @@
+name: Premium API
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --experimental-strip-types --test server/worker.test.mjs
+      - run: node --check server/public/admin.js && node --check server/public/delete.js
+      - run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/worker
+        working-directory: server
